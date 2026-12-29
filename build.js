@@ -6,7 +6,7 @@ for(const file of ['index.html','style.css','app.js','teams.js','ball.svg']){
   const type={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml'}[file.split('.')[1]];
   assets[file==='index.html'?'/':'/'+file]=[type,read('public/'+file)];
 }
-const code=['public/teams.js','game.js','api.js'].map(f=>read(f).replace(/^import .*;$/gm,'')).join('\n');
+const code=['public/teams.js','game.js','season.js','nba.js','api.js'].map(f=>read(f).replace(/^import .*;$/gm,'')).join('\n');
 mkdirSync('dist/server',{recursive:true});
 mkdirSync('dist/.openai',{recursive:true});
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');

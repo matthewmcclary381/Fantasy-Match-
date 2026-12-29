@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 240" width="650" height="240">
+<defs>
+  <radialGradient id="leather" cx=".32" cy=".24" r=".8">
+    <stop stop-color="#ff9939"/><stop offset=".45" stop-color="#ff6018"/><stop offset=".72" stop-color="#eb450c"/><stop offset=".93" stop-color="#9c2109"/><stop offset="1" stop-color="#411309"/>
+  </radialGradient>
+  <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".65" stop-color="white"/></linearGradient>
+  <pattern id="pebble" width="6" height="5.2" patternUnits="userSpaceOnUse">
+    <path fill="#ffce95" d="M.2 1.7a1.3 1.3 0 1 1 2.6 0a1.3 1.3 0 1 1-2.6 0M3.2 4.3a1.3 1.3 0 1 1 2.6 0a1.3 1.3 0 1 1-2.6 0"/>
+    <path fill="#380f07" d="M.2 1.3a1.3 1.3 0 1 1 2.6 0a1.3 1.3 0 1 1-2.6 0M3.2 3.9a1.3 1.3 0 1 1 2.6 0a1.3 1.3 0 1 1-2.6 0"/>
+  </pattern>
+  <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.3" fill="#ff632c"/></pattern>
+  <mask id="m"><path fill="url(#fade)" d="M0 0h650v240H0z"/></mask>
+  <clipPath id="crop"><circle r="191"/></clipPath>
+  <path id="lines" d="M-191 0 Q-24 -107 191 0 M-20 -192 C-61 -99 -53 62 20 193 M-176 -80 C-76 -120 -93 105 -161 115 M110 -162 C130 -77 21 -82 33 14 S135 107 112 161"/>
+</defs>
+<g mask="url(#m)">
+  <g fill="none" stroke="#59616e" stroke-width="1.6" transform="translate(336 160) rotate(-28)">
+    <rect x="-266" y="-180" width="663" height="350" rx="2"/><path d="M-265 -120 A205 205 0 1 1 -265 115 M-268 -64H-98V64H-268 M-180 0h-24 M65 -180V170"/>
+    <circle cx="-98" r="64"/><circle cx="65" r="56"/><circle cx="-207" r="15"/>
+  </g>
+  <path fill="url(#dots)" opacity=".5" d="M0 160L365 0H650V45L160 240H0z"/>
+  <path fill="#ff5b20" d="M110 264L649 -32H700L188 264Z M68 274L595 -15H610L82 274Z M515 245L668 161V175L540 245Z"/>
+  <path fill="#353a45" d="M242 267L679 25V63L279 281Z"/>
+</g>
+<g transform="translate(439 150) rotate(-33)" clip-path="url(#crop)">
+  <circle r="191" fill="url(#leather)"/>
+  <circle r="191" fill="url(#pebble)" opacity=".32"/>
+  <g fill="none"><use href="#lines" stroke="#ff9b47" stroke-width="13" opacity=".62" y="2"/>
+  <use href="#lines" stroke="#792004" stroke-width="12"/>
+  <use href="#lines" stroke="#191b21" stroke-width="9"/></g>
+  <circle r="191" fill="none" stroke="#140f12" stroke-width="5"/>
+</g></svg>

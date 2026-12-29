@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Match · NBA Knockout</title>
+<meta name="theme-color" content="#151820">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap top">
+<button class="brand" data-do="picks" aria-label="Fantasy Match home">
+<svg width="46" height="40" viewBox="0 0 52 42" fill="none" aria-hidden="true">
+<path d="M1 19h15M6 11h18M3 27h16" stroke="#ff5921" stroke-width="4" stroke-linecap="round"/>
+<g transform="rotate(-30 30 21)">
+<circle cx="30" cy="21" r="19" fill="#ff5921"/>
+<path d="M11 21h38M30 2v38M18 6q13 15 0 30M42 6q-13 15 0 30" stroke="white" stroke-width="2.3"/></g></svg>
+<span>FANTASY<span>MATCH</span></span></button>
+<nav id="tabs" aria-label="League pages"></nav>
+<div class="tools"><button id="help" data-do="rules" aria-label="How to play"></button>
+<button id="user" data-do="profile" aria-label="Your profile"></button></div>
+</div></header>
+<main class="wrap" id="main"><p class="loading">Opening your league…</p></main>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<div role="status" id="message"></div>
+</body></html>

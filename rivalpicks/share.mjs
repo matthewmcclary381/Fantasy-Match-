@@ -49,22 +49,58 @@ if(import.meta.main){
   const access={key:randomBytes(24).toString('hex')}
   const proxy=gateway(port,access).listen(0,'127.0.0.1')
   await once(proxy,'listening')
-  const child=spawn('cloudflared.exe',['tunnel','--url','http://127.0.0.1:'+proxy.address().port],{windowsHide:true})
-  let log=''
-  function read(chunk){
-    log=(log+chunk).slice(-5000)
-    const match=log.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)\b/i)
-    if(match&&!access.host){
-      access.host=match[1]
-      const link='https://'+access.host+'/?pass='+access.key
-      console.log('\nShare this whole link with friends. Allow a few seconds for connection.\n\n'+link+'\n\nClose this window to revoke access.')
-      spawn('rundll32.exe',['url.dll,FileProtocolHandler',link]).on('error',()=>{})
-    }
-    if(chunk.toString().includes('ERR'))console.error(chunk.toString())
+  let child,stopping=false
+  function stop(){
+    stopping=true
+    child?.kill()
+    proxy.close()
+    proxy.closeAllConnections()
   }
-  child.stdout.on('data',read)
-  child.stderr.on('data',read)
-  child.on('error',err=>console.error(err.message))
-  child.on('close',()=>{proxy.close();proxy.closeAllConnections();console.log('Sharing stopped.')})
-  process.on('exit',()=>child.kill())
+  process.on('SIGINT',stop)
+  process.on('exit',()=>child?.kill())
+  for(let attempt=1;attempt<=3&&!stopping;attempt++){
+    console.log('Connecting and checking your public address (attempt '+attempt+'/3)...')
+    access.host=''
+    const flags=attempt===1?[]:['--edge-ip-version','4']
+    child=spawn('cloudflared.exe',['tunnel',...flags,'--url','http://127.0.0.1:'+proxy.address().port],{windowsHide:true})
+    let log='',ready=false,checking=false,reason='Timed out waiting for Cloudflare.'
+    function read(chunk){
+      log=(log+chunk).slice(-5000)
+      const match=log.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)\b/i)
+      if(match&&!access.host)access.host=match[1]
+      if(/Tunnel not found/i.test(log))reason='Cloudflare did not recognize this temporary tunnel.'
+      if(ready&&chunk.toString().includes('ERR'))console.warn('Connection interrupted. Cloudflare is reconnecting.')
+    }
+    child.stdout.on('data',read)
+    child.stderr.on('data',read)
+    child.on('error',err=>{reason=err.message})
+    const closed=new Promise(resolve=>child.once('close',resolve))
+    const timer=setTimeout(()=>child.kill(),45000)
+    let ended=false
+    const poll=setInterval(async()=>{
+      if(checking||!access.host||ready||stopping)return
+      checking=true
+      try{
+        // Verify the actual public route without sending the private pass.
+        const r=await fetch('https://'+access.host+'/',{redirect:'error',signal:AbortSignal.timeout(4500)})
+        if(r.status!==403||await r.text()!=='Ask your friend for the full RivalPicks link.'||ended||stopping)return
+        ready=true
+        clearTimeout(timer)
+        clearInterval(poll)
+        const link='https://'+access.host+'/?pass='+access.key
+        console.log('\nConnected! Share this entire link with trusted friends:\n\n'+link+'\n\nClose this window to revoke access.')
+        spawn('rundll32.exe',['url.dll,FileProtocolHandler',link]).on('error',()=>{})
+      }catch{}finally{checking=false}
+    },2000)
+    await closed
+    ended=true
+    clearInterval(poll)
+    clearTimeout(timer)
+    if(ready||stopping)break
+    console.warn(reason)
+    if(attempt<3)await new Promise(resolve=>setTimeout(resolve,3000))
+    else console.error('No link verified. Try share-iphone.cmd again later.')
+  }
+  stop()
+  console.log('Sharing stopped.')
 }

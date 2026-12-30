@@ -192,3 +192,11 @@ dialog[data-box]{width:min(95%,530px)}
  .fixture .score-team{gap:6px}
  .fixture .score-team small{display:none}
 }
+
+nav .sendlink{color:#B6F93F;background:#172321;border:1px solid #425734;border-radius:20px;padding:8px 14px;flex:none}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+@media(pointer:coarse){
+ input,select,textarea,.calendar select{font-size:16px}
+ button,nav a{touch-action:manipulation;min-height:44px}
+ nav{overflow-x:auto;max-width:100%}
+}

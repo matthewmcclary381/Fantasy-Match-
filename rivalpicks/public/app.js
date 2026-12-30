@@ -169,7 +169,7 @@ function route(){
 function nav(){
   const links=[['home','Home'],['games','Games'],['sports','Sports'],['bets','My Bets'],['mine','My Games'],['leaders','Leaderboard']]
   return `<header><div class="wrap nav">${link('home','<img src="/logo.svg" alt="">Rival<span>Picks</span>','brand')}
-    <nav>${links.map(([to,l])=>link(to,l,page===to?'active':'')).join('')}</nav>
+    <nav>${btn("sendlink","Share","sendlink")}${links.map(([to,l])=>link(to,l,page===to?'active':'')).join('')}</nav>
     <div class="actions">${my()?link('wallet',I('wallet')+money(me().balance),'wallet')+btn('notes',I('bell')+(data.notes.some(n=>!n.seen)?'<i></i>':''),'notice')+link('profile',avatar(me()),'user'):btn('login','Log in','bare')+btn('register','Sign up','primary')}</div></div></header>`
 }
 function card(g){
@@ -278,7 +278,7 @@ function room(){
  return heading(esc(g.name),g.mine&&live?link('sports/'+g.id,'Make picks','button primary'):open&&!g.mine?btn('join:'+g.id,'Join Game','primary'):btn('share','Share result'))+
   '<p>'+esc(g.type)+' · '+dateLabel(g.date)+' · '+g.status+' · '+g.players.length+'/'+g.cap+' players · $'+g.players.length*10+' simulated pool '+(open||live?' · '+(open?'Starts in ':'Closes in ')+stamp(open?g.start:g.close):g.status==='awaiting'?' · Waiting for confirmed results':'')+'</p>'+
   (g.type==='practice'?'<p class="lime">Fictional practice • No wallet payout</p>':'')+
-  (g.code&&open?'<div class="box row">Invite code <b>'+g.code+'</b>'+btn('share','Copy invite link')+(g.owner===my()?friends().map(f=>btn('invite:'+f.id,'Invite '+esc(f.name))).join(''):'')+'</div>':'')+
+  (g.code&&open?'<div class="box row">Invite code <b>'+g.code+'</b>'+btn('share','Share invite')+(g.owner===my()?friends().map(f=>btn('invite:'+f.id,'Invite '+esc(f.name))).join(''):'')+'</div>':'')+
   table(['Rank','Player','Coins','Pending','P/L','Win %','W','L','ROI','Prize'],ranks)+chat+
   (g.mine&&g.status==='completed'?(g.type==='practice'?btn('practice','Practice again'):btn('rematch:'+g.id,'Create a rematch')):'')
 }
@@ -343,6 +343,17 @@ async function post(a){
  return result.id
 }
 function go(hash){if(location.hash==='#'+hash)route();else location.hash=hash}
+async function sendShare(text){
+ const isLink=text.startsWith(location.origin+'/')
+ if(isLink&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))
+   return popup('Share RivalPicks','<p>Keep this window open. Double-click <b>share-iphone.cmd</b> in the RivalPicks folder. Use Share on the new HTTPS page.</p>')
+ if(navigator.share){
+   try{await navigator.share(isLink?{title:'RivalPicks',url:text}:{text});return}
+   catch(err){if(err.name==='AbortError')return}
+ }
+ try{await navigator.clipboard.writeText(text);show('Copied to clipboard')}
+ catch{popup('Share','<input readonly value="'+esc(text)+'">')}
+}
 async function handle(raw){
  const [action,v]=raw.split(':')
  if(action==='close'){afterLogin='';modal.close();if(page==='invite')go('games');return}
@@ -360,10 +371,11 @@ async function handle(raw){
      (action==='code'?'<label>Access code<input name="code" value="'+esc(v)+'" required></label>':action==='join'?'<input type="hidden" name="game" value="'+g.id+'">':'<label>Game size<select name="cap">'+sizes()+'</select></label>')+
      '<p>Starts '+dateLabel(data.tomorrow)+' at 12:00 AM CT. You’ll start with 100 coins. Entry comes from your '+money(me().balance)+' demo balance.</p>'+(data.feed.odds==='No key'?'<small>Picks open when verified prices are available. Practice is available now.</small>':'')+'<button class="primary">Confirm $10 demo entry</button></form>')
  }
+ if(action==='sendlink')return sendShare(location.origin+'/'+location.search)
  if(action==='share'){
    const g=getRoom(arg)
-   const text=g.code&&g.status==='open'?location.origin+'/#invite/'+g.code:g.type==='public'?location.href:g.name+' · '+g.players.map(p=>p.name+' '+coin(p.coins)).join(', ')
-   try{await navigator.clipboard.writeText(text);show('Copied to clipboard')}catch{popup('Share','<input readonly value="'+esc(text)+'">')}
+   const text=g.code&&g.status==='open'?location.origin+'/'+location.search+'#invite/'+g.code:g.type==='public'?location.href:g.name+' · '+g.players.map(p=>p.name+' '+coin(p.coins)).join(', ')
+   await sendShare(text)
    return
  }
  if(action==='notes'){
@@ -460,7 +472,7 @@ document.addEventListener('submit',async e=>{
  }finally{submitting=false}
 })
 window.addEventListener('hashchange',route)
-if(window.EventSource){
+if(window.EventSource&&!location.hostname.endsWith('.trycloudflare.com')){
  const stream=new EventSource('/api/nba/stream')
  stream.addEventListener('update',event=>{
    const slate=JSON.parse(event.data)

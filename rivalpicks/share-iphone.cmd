@@ -18,5 +18,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node share.mjs
+node --use-system-ca share.mjs
 pause

@@ -1,0 +1,9 @@
+# Copy to .env in this folder. Never put credentials in the frontend.
+ODDS_API_KEY=
+ODDS_LEAGUES=NBA
+ODDS_SECONDS=300
+NBA_PROPS=0
+HOST=127.0.0.1
+PORT=4188
+DATABASE=rival.sqlite
+COOKIE_SECURE=0

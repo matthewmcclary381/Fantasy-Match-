@@ -18,12 +18,12 @@ export function view(s,feed,u,date,room,t){
     coalesce(sum(CASE WHEN status!='pending' THEN stake ELSE 0 END),0) risk,
     count(CASE WHEN status='won' THEN 1 END) wins,count(CASE WHEN status='lost' THEN 1 END) losses
     FROM entries e JOIN users ON users.id=e.u LEFT JOIN bets b ON b.u=e.u AND b.g=e.g GROUP BY e.g,e.u`)
-  const games=all(`SELECT * FROM games WHERE type='public' OR id IN(SELECT g FROM entries WHERE u=?) ORDER BY date DESC,cap`,u).map(g=>{
+  const games=all(`SELECT * FROM games WHERE type='public' OR (type='exhibition' AND date=?) OR id IN(SELECT g FROM entries WHERE u=?) ORDER BY date DESC,cap`,today,u).map(g=>{
     const players=entries.filter(e=>e.g===g.id).sort((a,b)=>b.coins-a.coins||b.committed-a.committed)
     return {...g,players,start:midnight(g.date),close:midnight(shift(g.date,1)),mine:players.find(p=>p.u===u)}
   })
   const history=all(`SELECT games.date,games.type,entries.g,entries.u,entries.prize,entries.coins
-    FROM entries JOIN games ON games.id=entries.g WHERE games.status='completed' AND games.type!='practice'`).map(h=>{
+    FROM entries JOIN games ON games.id=entries.g WHERE games.status='completed' AND games.type NOT IN ('practice','exhibition')`).map(h=>{
     const {wins,losses,risk}=entries.find(e=>e.u===h.u&&e.g===h.g)
     return {...h,wins,losses,risk}
   })

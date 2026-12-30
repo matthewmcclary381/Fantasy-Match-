@@ -143,6 +143,14 @@ async function refresh(auto=false){
       $('.ticker').outerHTML=ticker()
       if($('.score-strip'))$('.score-strip').scrollLeft=x
     }
+    if($('.chat')&&next.chat&&next.chat.at(-1)?.id!==data.chat?.at(-1)?.id){
+      data.chat=next.chat
+      const panel=$('.chat')
+      const temp=document.createElement('div')
+      temp.innerHTML=gameChat(page==='sports'?current():getRoom(arg))
+      if(temp.querySelector('.chat'))panel.innerHTML=temp.querySelector('.chat').innerHTML
+      panel.scrollTop=panel.scrollHeight
+    }
     if(page==='room'&&$('.scroll')){
       const temp=document.createElement('div')
       temp.innerHTML=room()
@@ -161,7 +169,7 @@ function route(){
   ;[page,arg]=location.hash.slice(1).split('/')
   page=page||'home'
   if(page!=='sports'){date='';league='All sports';market='All markets';slip=[]}
-  if(page==='sports'){selected=arg||'';date='';slip=[];league='All sports'}
+  if(page==='sports'){selected=arg||'';date='';slip=[];league='All sports';market='All markets'}
   modal.close()
   window.scrollTo(0,0)
   refresh().catch(e=>show(e.message))
@@ -172,7 +180,30 @@ function nav(){
     <nav>${btn("sendlink","Share","sendlink")}${links.map(([to,l])=>link(to,l,page===to?'active':'')).join('')}</nav>
     <div class="actions">${my()?link('wallet',I('wallet')+money(me().balance),'wallet')+btn('notes',I('bell')+(data.notes.some(n=>!n.seen)?'<i></i>':''),'notice')+link('profile',avatar(me()),'user'):btn('login','Log in','bare')+btn('register','Sign up','primary')}</div></div></header>`
 }
+function gameChat(g){
+ return g.mine?'<div class="box"><h3>Game chat</h3><div class="chat">'+(data.chat.map(c=>'<p><b class="'+(c.u.startsWith('bot')?'automated':'')+'">'+esc(g.players.find(p=>p.u===c.u)?.name)+'</b> '+esc(c.body)+'</p>').join('')||'<p>Start the conversation.</p>')+'</div><form class="inline" id="chat"><input aria-label="Message" placeholder="Message rivals" maxlength="350" required name="body"><button>Send</button></form></div>':''
+}
+function exhibitionCard(g){
+ const people=g.players.filter(p=>!p.u.startsWith('bot')).length
+ const enter=g.mine?link('sports/'+g.id,'Make picks','button primary'):g.players.length<g.cap?btn('exhibition:'+g.id,'Play free','primary'):link('room/'+g.id,'Full','button')
+ return '<article class="game scrimmage"><div class="between"><div>'+link('room/'+g.id,esc(g.name),'title')+
+   '<small>5 bots · '+people+'/3 people · '+(g.status==='active'?'Closes in '+stamp(g.close):dateLabel(g.date))+'</small></div>'+
+   (g.status==='active'?enter:link('room/'+g.id,'Results','button'))+'</div>'+
+   '<div class="between"><div class="seats">'+g.players.map(avatar).join('')+'</div>'+
+   link('room/'+g.id,g.mine?'Standings & chat':'Standings','more')+'</div></article>'
+}
+function playToday(){
+ const list=games().filter(g=>g.type==='exhibition'&&g.date===data.day&&g.status==='active')
+ if(!list.length)return ''
+ const matches=data.slate.filter(e=>!e.practice&&e.markets.length)
+ const markets=new Set(matches.flatMap(e=>e.markets.map(m=>types[m.kind])))
+ return '<section class="today-games">'+heading('Play today',link('sports','Today’s markets '+I('arrow'),'more'))+
+   '<p>Free exhibitions · 100 coins · Real matchups against bots and friends. No prizes or career stats.</p>'+
+   '<div class="daily-rooms">'+list.map(exhibitionCard).join('')+'</div>'+
+   '<small>'+(matches.length?matches.length+' matchups open · '+[...markets].join(' · '):'No verified lines open right now. Follow the scores or join the chat.')+'</small></section>'
+}
 function card(g){
+  if(g.type==='exhibition')return exhibitionCard(g)
   const n=g.players.length,open=g.status==='open',can=open&&!g.mine&&n<g.cap
   const look=g.type==='practice'?3:g.cap===4?0:g.cap===6?1:g.cap===8?2:3
   return `<article class="game c${look}"><div class="between"><div class="row"><div class="symbol">${I(['bolt','flame','crown','cup'][look],25)}</div>
@@ -191,6 +222,7 @@ function home(){
   <h1>Your picks.<br>Your rivals. <span>Your pot.</span></h1>
   <p>Start with 100 coins. Outpick your friends and win the pot.</p>
   <div class="row">${btn('quick',I('bolt')+'Quick Join','primary big')}${btn('how',I('play')+'How it works','glass big')}</div></section>
+  ${playToday()}
   ${heading('Featured Games',link('games','View all games '+I('arrow'),'more'))}
   ${cards(featured)}
   <div class="split home"><section>${heading('Today’s Sports',link('sports','All sports '+I('arrow'),'more'))}${events(true)}</section>
@@ -202,7 +234,7 @@ function rooms(mine){
   const f=mine?myFilter:filter
   const arr=games().filter(g=>(mine?g.mine:g.type==='public'||g.type==='private')&&(f==='All'||(f==='Live'?['active','awaiting'].includes(g.status):g.status===f.toLowerCase()))&&(mine||size==='All'||g.cap===+size))
   return heading(mine?'My Games':'Games','<div class="row">'+btn('code','Enter code')+btn('create',I('plus')+'Private Game','primary')+'</div>')+
-    '<p>Games start at midnight CT. Entry is $10 in demo cash. Four players are needed to start.</p>'+
+    (mine?'':playToday())+'<p>Daily competitions start at midnight CT. Entry is $10 in demo cash. Four players are needed to start.</p>'+
     '<div class="between tools">'+choices(mine?['All','Open','Live','Completed','Cancelled']:['Open','Live','Completed'],f,mine?'myFilter':'filter')+
     (mine?btn('practice','Practice'):('<select id="size" aria-label="Game size"><option value="All">All sizes</option>'+sizes()+'</select>'+btn('quick',I('bolt')+'Quick Join','primary')))+'</div>'+cards(arr)
 }
@@ -243,14 +275,16 @@ function ticket(){
     <div class="between">Profit <b id="profit">${(risk*(price-1)).toFixed(2)}</b></div>
     <div class="between">Total return <b class="lime" id="total">${slip.length?(risk*price).toFixed(2):'0.00'}</b></div>
     <button class="primary" ${!g?.mine||!slip.length||mode==='Parlay'&&slip.length<2?'disabled':''}>Confirm virtual bet</button></form>
-    ${g?.type==='practice'?btn('finish:'+g.id,'Simulate results')+link('room/'+g.id,'View practice standings','more'):btn('practice','Try a practice Game','outline')}
+    ${g?.type==='exhibition'?link('room/'+g.id,'Standings & chat','more'):g?.type==='practice'?btn('finish:'+g.id,'Simulate results')+link('room/'+g.id,'View practice standings','more'):btn('practice','Try a practice Game','outline')}
     </aside>`
 }
 function sports(){
  const practice=current()?.type==='practice'
  return heading(practice?'Practice Arena':'Sports',practice?link('sports','Exit practice','more'):btn('practice','Practice mode'))+
    (practice?'<p class="lime">Practice only · All matchups and results are fictional. No wallet changes.</p>':'<div class="between tools">'+choices(['Today','Tomorrow','Rest of Season'],seasonView?'Rest of Season':data.date===data.day?'Today':data.date===data.tomorrow?'Tomorrow':'','date')+'<input aria-label="Schedule date" type="date" id="date" value="'+data.date+'"><small>Central Time</small></div>')+
-   (seasonView?calendarPage():'<div class="split"><section>'+choices(['All markets',...Object.values(types)],market,'market')+events()+'</section>'+ticket()+'</div>')
+   (!practice&&!seasonView&&data.date===data.day&&!current()?playToday():'')+
+   (current()?.type==='exhibition'?'<div class="between tools"><strong>'+esc(current().name)+' · Free exhibition</strong>'+link('room/'+current().id,'Live standings','more')+'</div>':'')+
+   (seasonView?calendarPage():'<div class="split"><section>'+choices(['All markets',...Object.values(types)],market,'market')+events()+'</section>'+(current()?.type==='exhibition'?'<div class="pick-panel">'+ticket()+gameChat(current())+'</div>':ticket())+'</div>')
 }
 function bets(){
  if(!my())return gated()
@@ -266,17 +300,17 @@ function room(){
  const g=getRoom(arg)
  if(!g)return empty('Game unavailable. '+btn('code','Enter invitation code'))
  const open=g.status==='open',live=g.status==='active'
- const chat=g.mine?'<div class="box"><h3>Game chat</h3><div class="chat">'+(data.chat.map(c=>'<p><b>'+esc(g.players.find(p=>p.u===c.u)?.name)+'</b> '+esc(c.body)+'</p>').join('')||'<p>Start the conversation.</p>')+'</div><form class="inline" id="chat"><input aria-label="Message" placeholder="Message rivals" maxlength="350" required name="body"><button>Send</button></form></div>':''
+ const chat=gameChat(g)
  const ranks=g.players.map((p,i)=>{
     const net=p.coins+p.committed-10000,rank=g.players.findIndex(q=>q.coins===p.coins)+1
     const key=g.id+p.u,last=previous.get(key)
     if(last&&last!==rank)moves.set(key,{dir:rank<last?'↑':'↓',at:Date.now()})
     previous.set(key,rank)
     const move=moves.get(key)
-    return tr([rank+(move?.at>Date.now()-15000?' '+move.dir:''),p.u.startsWith('bot')?avatar(p)+p.name:person(p),coin(p.coins),coin(p.committed),sign(coin(net)),pct(p.wins,p.wins+p.losses),p.wins,p.losses,pct(net,p.risk),money(p.prize)],p.u===my())
+    return tr([rank+(move?.at>Date.now()-15000?' '+move.dir:''),p.u.startsWith('bot')?avatar(p)+esc(p.name):person(p),coin(p.coins),coin(p.committed),sign(coin(net)),pct(p.wins,p.wins+p.losses),p.wins,p.losses,pct(net,p.risk),money(p.prize)],p.u===my())
  })
- return heading(esc(g.name),g.mine&&live?link('sports/'+g.id,'Make picks','button primary'):open&&!g.mine?btn('join:'+g.id,'Join Game','primary'):btn('share','Share result'))+
-  '<p>'+esc(g.type)+' · '+dateLabel(g.date)+' · '+g.status+' · '+g.players.length+'/'+g.cap+' players · $'+g.players.length*10+' simulated pool '+(open||live?' · '+(open?'Starts in ':'Closes in ')+stamp(open?g.start:g.close):g.status==='awaiting'?' · Waiting for confirmed results':'')+'</p>'+
+ return heading(esc(g.name),g.mine&&live?link('sports/'+g.id,'Make picks','button primary'):g.type==='exhibition'&&live&&!g.mine&&g.players.length<g.cap?btn('exhibition:'+g.id,'Play free','primary'):open&&!g.mine?btn('join:'+g.id,'Join Game','primary'):btn('share','Share result'))+
+  '<p>'+esc(g.type)+' · '+dateLabel(g.date)+' · '+g.status+' · '+g.players.length+'/'+g.cap+' players · '+(g.type==='exhibition'?'Free · 5 automated rivals · No prizes or career stats':'$'+g.players.length*10+' simulated pool ')+(open||live?' · '+(open?'Starts in ':'Closes in ')+stamp(open?g.start:g.close):g.status==='awaiting'?' · Waiting for confirmed results':'')+'</p>'+
   (g.type==='practice'?'<p class="lime">Fictional practice • No wallet payout</p>':'')+
   (g.code&&open?'<div class="box row">Invite code <b>'+g.code+'</b>'+btn('share','Share invite')+(g.owner===my()?friends().map(f=>btn('invite:'+f.id,'Invite '+esc(f.name))).join(''):'')+'</div>':'')+
   table(['Rank','Player','Coins','Pending','P/L','Win %','W','L','ROI','Prize'],ranks)+chat+
@@ -363,7 +397,7 @@ async function handle(raw){
    const reg=action==='register'
    return popup(reg?'Create account':'Welcome back','<form id="'+action+'"><label>Username<input autocomplete="username" name="name" pattern="[a-zA-Z0-9_]{3,20}" required></label><label>Password<input autocomplete="'+(reg?'new':'current')+'-password" type="password" name="password" minlength="8" maxlength="128" placeholder="At least 8 characters" required></label><small>'+(reg?'Includes $100 in demo cash. No real money.':'Use your RivalPicks account.')+'</small><button class="primary">'+(reg?'Sign up':'Log in')+'</button>'+btn(reg?'login':'register',reg?'Already registered? Log in':'Create account','bare')+'</form>')
  }
- if(!my()&&['quick','create','code','join','practice','friend'].includes(action)){afterLogin=raw;return handle('register')}
+ if(!my()&&['quick','create','code','join','exhibition','practice','friend'].includes(action)){afterLogin=raw;return handle('register')}
  if(['create','quick','code','join'].includes(action)){
    const g=getRoom(v)
    return popup({create:'Create private Game',quick:'Quick Join',code:'Join by code',join:esc(g?.name)}[action],'<form id="'+action+'">'+
@@ -384,6 +418,11 @@ async function handle(raw){
      return '<p>'+esc(n.body)+(code&&!getRoom(n.g)?' '+btn('code:'+code,'Join'):'')+'</p>'
    }).join('')||empty('No notifications yet.'))
    await post({action:'seen'});return
+ }
+ if(action==='exhibition'){
+   const id=await post({action,game:v})
+   modal.close()
+   return go('sports/'+id)
  }
  if(action==='practice'){modal.close();return go('sports/'+await post({action}))}
  if(action==='finish'){await post({action,game:v});slip=[];return go('room/'+v)}
@@ -447,7 +486,7 @@ document.addEventListener('submit',async e=>{
  submitting=true
  const action=e.target.id,a={action,...Object.fromEntries(new FormData(e.target))}
  if(a.cap)a.cap=Number(a.cap)
- if(action==='chat')a.game=arg
+ if(action==='chat')a.game=page==='sports'?selected:arg
  if(action==='bet')Object.assign(a,{id:crypto.randomUUID(),stake:Number(amount),game:selected,legs:slip.map(({event,key,price})=>({event,key,price}))})
  try{
    const id=await post(a)

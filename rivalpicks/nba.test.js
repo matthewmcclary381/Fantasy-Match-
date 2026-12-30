@@ -42,13 +42,13 @@ function fixture(ctx){
 }
 
 test('NBA straight and parlay use locked prices and retry atomically after failed payout',ctx=>{
-  const {s,place,coins,final,quote}=fixture(ctx)
+  const {s,place,coins,final,quote,id}=fixture(ctx)
   place()
   place(2)
   assert.equal(coins(),6000)
   quote(first,1.4,t+1)
   assert.throws(()=>place(1,t+2),/changed/)
-  const leg=JSON.parse(s.one('SELECT legs FROM bets').legs)[0]
+  const leg=JSON.parse(s.one('SELECT legs FROM bets WHERE g=?',id).legs)[0]
   assert.equal(leg.game_id,first)
   assert.equal(leg.price,2.5)
   assert.equal(s.one('SELECT moneyline_away FROM nba_odds_snapshots WHERE id=?',leg.snapshot_id).moneyline_away,2.5)
@@ -57,11 +57,11 @@ test('NBA straight and parlay use locked prices and retry atomically after faile
   assert.throws(()=>s.tx(()=>s.advance(t+120000)),/interrupted/)
   assert.equal(coins(),6000)
   assert(s.one('SELECT * FROM nba_changes WHERE game_id=?',first))
-  assert.equal(s.all("SELECT * FROM bets WHERE status='pending'").length,2)
+  assert.equal(s.all("SELECT * FROM bets WHERE status='pending' AND g=?",id).length,2)
   s.db.exec('DROP TRIGGER fail_credit')
   s.tx(()=>s.advance(t+120000))
   assert.equal(coins(),11000)
-  assert.equal(s.all("SELECT * FROM bets WHERE status='pending'").length,1)
+  assert.equal(s.all("SELECT * FROM bets WHERE status='pending' AND g=?",id).length,1)
   final(second)
   s.tx(()=>s.advance(t+150000))
   assert.equal(coins(),21000)
@@ -69,7 +69,7 @@ test('NBA straight and parlay use locked prices and retry atomically after faile
   s.run('UPDATE nba_games SET period=4')
   s.tx(()=>s.advance(t+180000))
   assert.equal(coins(),21000)
-  assert.equal(s.all("SELECT * FROM audit WHERE action='settled'").length,2)
+  assert.equal(s.all("SELECT * FROM audit WHERE action='settled' AND ref IN (SELECT id FROM bets WHERE g=?)",id).length,2)
 })
 test('reject NBA picks at tipoff, earlier live status, cancelled, stale and final',ctx=>{
   const {s,place,coins,final}=fixture(ctx)

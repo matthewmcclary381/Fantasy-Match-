@@ -1,3 +1,4 @@
+import {runExhibitions} from './bots.js'
 import {migrateNBA,consumeNBA,validateNBA} from './nba.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -23,6 +24,9 @@ export function open(path='rival.sqlite'){
     CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,date TEXT,data TEXT);
     CREATE TABLE IF NOT EXISTS friends(a TEXT,b TEXT,status TEXT,PRIMARY KEY(a,b));
     CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,g TEXT,u TEXT,body TEXT,at INTEGER);
+    CREATE TABLE IF NOT EXISTS bot_activity(g TEXT REFERENCES games,ref TEXT,PRIMARY KEY(g,ref));
+    CREATE INDEX IF NOT EXISTS chat_game ON chat(g,id);
+    CREATE INDEX IF NOT EXISTS tickets_game ON bets(g,u);
     CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY,u TEXT,body TEXT,g TEXT,at INTEGER,seen INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS eventdate ON events(date);
     CREATE INDEX IF NOT EXISTS external ON events(json_extract(data,'$.external'));
@@ -56,7 +60,7 @@ export function open(path='rival.sqlite'){
     check(Number.isInteger(cap)&&cap>=4&&cap<=8,'Choose 4 to 8 players')
     check(typeof name==='string'&&name.trim().length>=3&&name.length<=40,'Use 3–40 characters for the Game name')
     const id=uid()
-    run('INSERT INTO games VALUES(?,?,?,?,?,?,?,?)',id,name.trim(),cap,date,type,type==='private'?randomBytes(6).toString('hex').toUpperCase():null,type==='practice'?'active':'open',owner)
+    run('INSERT INTO games VALUES(?,?,?,?,?,?,?,?)',id,name.trim(),cap,date,type,type==='private'?randomBytes(6).toString('hex').toUpperCase():null,['practice','exhibition'].includes(type)?'active':'open',owner)
     return game(id)
   }
   function join(g,user,t,code){
@@ -132,10 +136,10 @@ export function open(path='rival.sqlite'){
       const entries=all('SELECT * FROM entries WHERE g=? ORDER BY coins DESC,u',g.id)
       const winners=entries.filter(e=>e.coins===entries[0].coins)
       winners.forEach((e,i)=>{
-        const pot=entries.length*1000
+        const pot=g.type==='exhibition'?0:entries.length*1000
         const prize=Math.floor(pot/winners.length)+Number(i<pot%winners.length)
         run('UPDATE entries SET prize=? WHERE u=? AND g=?',prize,e.u,g.id)
-        if(g.type!=='practice')cash(e.u,g.id,'Winnings',prize,t)
+        if(!['practice','exhibition'].includes(g.type))cash(e.u,g.id,'Winnings',prize,t)
       })
       run("UPDATE games SET status='completed' WHERE id=?",g.id)
       audit(t,g.id,'completed',winners.map(e=>e.u))
@@ -149,13 +153,21 @@ export function open(path='rival.sqlite'){
     const body=String(a.body||'').trim()
     switch(a.action){
       case 'rematch':{
-        check(g&&g.type!=='practice'&&g.status==='completed'&&member(g.id,u),'Choose a completed daily Game')
+        check(g&&!['practice','exhibition'].includes(g.type)&&g.status==='completed'&&member(g.id,u),'Choose a completed daily Game')
         const room=create(g.name.slice(0,30)+' • Rematch',g.cap,tomorrow,'private',u)
         join(room,user,t,room.code)
         for(const p of all('SELECT u FROM entries WHERE g=? AND u<>?',g.id,u)){
           note(p.u,user.name+' invited you to '+room.name+' • Invite code '+room.code,room.id,t)
         }
         return room.id
+      }
+      case 'exhibition':{
+        check(g?.type==='exhibition'&&g.status==='active'&&g.date===today,'Choose a current exhibition')
+        if(member(g.id,u))return g.id
+        check(one('SELECT count(*) n FROM entries WHERE g=?',g.id).n<g.cap,'Game is full')
+        run('INSERT INTO entries(g,u,coins) VALUES(?,?,10000)',g.id,u)
+        audit(t,g.id,'joined',u)
+        return g.id
       }
       case 'join':return join(g,user,t,code)
       case 'quick':{
@@ -221,6 +233,7 @@ export function open(path='rival.sqlite'){
     consumeNBA({one,all,run,put,event})
     for(const g of all("SELECT id FROM games WHERE type='practice' AND status='active' AND date<?",day(t)))finishPractice(g.id)
     tick(t)
+    runExhibitions({one,all,run,create,events,event,place},t)
   }
   return {db,one,all,run,tx,advance,action,put,events,event,cash,balance,game,member}
 }

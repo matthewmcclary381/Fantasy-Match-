@@ -200,3 +200,19 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
  button,nav a{touch-action:manipulation;min-height:44px}
  nav{overflow-x:auto;max-width:100%}
 }
+
+.today-games{margin:18px 0 28px}
+.today-games .heading{margin-bottom:6px}
+.daily-rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0 10px}
+.scrimmage.game{background:linear-gradient(115deg,#182824,#131b27 72%);border-color:#304738;padding:18px}
+.scrimmage:nth-child(even){background:linear-gradient(115deg,#18263b,#131b27 72%);border-color:#2c405c}
+.scrimmage .seats{margin:0;flex-wrap:wrap}
+.scrimmage .between{flex-wrap:wrap;gap:10px}
+.scrimmage .between+.between{margin-top:14px}
+.scrimmage .title{font-weight:700;font-size:18px}
+.scrimmage small{margin-top:6px}
+.pick-panel{min-width:0}
+.pick-panel .slip{position:static}
+.chat .automated{color:var(--lime)}
+.chat p{line-height:1.45;padding:5px 0}
+@media(max-width:850px){.daily-rooms{grid-template-columns:1fr;gap:10px}}

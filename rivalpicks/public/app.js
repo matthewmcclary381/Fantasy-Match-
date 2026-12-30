@@ -29,6 +29,80 @@ const avatars=['⚡','🔥','🏀','🏆','🏈','⚾','🏒','👑']
 const avatar=p=>`<span class="avatar a${p.avatar}">${avatars[p.avatar]}</span>`
 const person=p=>p?link('profile/'+(p.u||p.id),avatar(p)+esc(p.name),'person'):''
 let data,page,arg,date='',selected='',league='All sports',filter='Open',size='All',period='All time',sort='Games won',historyFilter='All',myFilter='All',slip=[],amount='10',mode='Straight',market='All markets',offset=0,afterLogin='',toastTimer,serial=0,submitting=false
+let calendar=null, month='', teamFilter='', seasonView=false, needsSeason=true
+const ctRecord=(g,k)=>g[k+'_wins']==null||g[k+'_losses']==null?'':g[k+'_wins']+'–'+g[k+'_losses']
+const nbaPhase=g=>({regular:'Regular season',playin:'Play-In',playoff:'Playoffs'})[g.season_type]
+function gameTime(g){
+ if(g.hold)return g.hold
+ if(g.status==='scheduled')return Date.parse(g.tipoff_utc)>data.now?time(g.tipoff_utc)+' CT':'Awaiting update'
+ if(g.status==='final')return 'Final'+(g.period>4?' / OT':'')
+ if(data.now-Date.parse(g.last_synced_at)>90000)return 'Last reported'
+ if(/halftime/i.test(g.detail))return 'Half'
+ const clock=/^PT(\d+)M(\d+)(?:\.\d+)?S$/.exec(g.game_clock)
+ const quarter=g.period>4?'OT'+(g.period-4):'Q'+g.period
+ return quarter+' '+(clock?Number(clock[1])+':'+clock[2].padStart(2,'0'):g.game_clock||'')
+}
+const teamColor=c=>({BOS:'#00945f',CHI:'#ec3859',LAL:'#ffa627',PHX:'#f48237',DET:'#388aff',NOP:'#c9aa6d',MIL:'#238669',GSW:'#ffca32',HOU:'#f54256',TOR:'#df3254',NYK:'#fa8243',PHI:'#3e95ff',UTA:'#a387ff',WAS:'#ed535a'})[c]||'#829dd2'
+function scoreTeam(g,k,compact=false){
+ const code=g[k+'_tricode']
+ return '<span class="score-team"><i style="background:'+teamColor(code)+'"></i><b>'+esc(compact?code:g[k+'_team'])+'</b>'+
+  (compact?'':'<small>'+esc(ctRecord(g,k))+'</small>')+'<strong>'+esc(g[k+'_score'])+'</strong></span>'
+}
+function ticker(){
+ if((page==='sports'&&current()?.type==='practice')||(page==='room'&&getRoom(arg)?.type==='practice'))return ''
+ const rows=data.nba.games
+ if(!rows.length)return ''
+ return '<section aria-label="NBA scoreboard" class="ticker"><div class="wrap"><div class="ticker-brand">'+I('ball',23)+'<b>NBA</b><small>'+(data.nba.date===data.day?'Today':dateLabel(data.nba.date))+'</small></div><div class="score-strip">'+
+ rows.map(g=>btn('box:'+g.game_id,'<span class="when">'+esc(gameTime(g))+'</span>'+scoreTeam(g,'away',true)+scoreTeam(g,'home',true),'score-tile '+g.status)).join('')+
+ '</div></div></section>'
+}
+function calendarPage(){
+ if(!calendar)return empty('Loading the NBA calendar…')
+ const days=Object.keys(calendar)
+ if(!days.length)return empty('No remaining NBA games synced. Run the NBA schedule seeder to load the calendar.')
+ const months=[...new Set(days.map(d=>d.slice(0,7)))]
+ if(!months.includes(month))month=months[0]
+ const names=new Map()
+ for(const g of Object.values(calendar).flat())for(const k of ['home','away'])names.set(g[k+'_tricode'],g[k+'_team'])
+ const choicesByMonth=months.map(m=>btn('month:'+m,time(m+'-01T12:00Z',{month:'short',year:'numeric'}),month===m?'on':'')).join('')
+ const clubs=[...names].sort((a,b)=>a[1].localeCompare(b[1])).map(([code,name])=>'<option value="'+esc(code)+'" '+(teamFilter===code?'selected':'')+'>'+esc(name)+'</option>').join('')
+ const body=days.filter(d=>d.startsWith(month)).map(d=>{
+   const rows=calendar[d].filter(g=>!teamFilter||[g.away_tricode,g.home_tricode].includes(teamFilter))
+   if(!rows.length)return ''
+   return '<section class="day-group"><div class="between"><h3>'+dateLabel(d)+'</h3>'+btn('slate:'+d,'View slate '+I('arrow',15),'bare more')+'</div><div class="fixtures">'+rows.map(g=>
+     btn('box:'+g.game_id,scoreTeam(g,'away')+scoreTeam(g,'home')+'<span class="tip">'+esc(gameTime(g))+'<small>'+esc(nbaPhase(g))+'</small></span>','fixture '+g.status)).join('')+'</div></section>'
+ }).join('')
+ return '<section class="calendar"><div class="between"><h3>NBA · 2026–27</h3><select id="club" aria-label="Team"><option value="">All teams</option>'+clubs+'</select></div><div class="tabs">'+choicesByMonth+'</div><small>Central Time · Postseason matchups appear when published.</small>'+(body||empty('No games for this team in this month.'))+'</section>'
+}
+async function gameBox(id,update=false){
+ const res=await fetch('/api/nba/games/'+id)
+ const g=await res.json()
+ if(!res.ok)throw Error(g.error)
+ if(update&&(!modal.open||modal.dataset.box!==id))return
+ const box=g.box_score
+ const stats=box?['awayTeam','homeTeam'].map(side=>{
+   const roster=box[side]?.players||[]
+   if(!roster.length)return ''
+   const rows=roster.filter(p=>['1',1,true].includes(p.played)).map(p=>tr([
+     esc(p.name||p.familyName),...['points','reboundsTotal','assists'].map(k=>esc(p.statistics?.[k]??'—'))
+   ]))
+   return '<h3>'+esc(box[side].teamName)+'</h3>'+table(['Player','PTS','REB','AST'],rows)
+ }).join(''):''
+ const body='<div class="fixture detail">'+scoreTeam(g,'away')+scoreTeam(g,'home')+'<span class="tip">'+esc(gameTime(g))+'</span></div>'+
+ '<p>'+esc(g.arena||'Venue pending')+' · '+dateLabel(g.game_date_ct)+' · '+time(g.tipoff_utc)+' CT</p>'+
+ (stats||empty('Player stats appear when the NBA posts a box score.'))+
+ '<small>NBA.com · '+esc(nbaPhase(g))+' · Synced '+dateLabel(dayOfSync(g.last_synced_at))+' '+time(g.last_synced_at)+' CT</small>'
+ if(update){
+   const y=modal.scrollTop
+   modal.querySelector('.box-body').innerHTML=body
+   modal.scrollTop=y
+ }else{
+   popup('NBA Game Center','<div class="box-body">'+body+'</div>')
+   modal.dataset.box=id
+ }
+}
+const dayOfSync=stamp=>new Date(stamp).toLocaleDateString('sv-SE',{timeZone:'America/Chicago'})
+
 const previous=new Map(),moves=new Map()
 const games=()=>data.games
 const my=()=>data.me?.id
@@ -53,12 +127,37 @@ async function refresh(auto=false){
   const next=await response.json()
   if(n!==serial)return
   if(next.error){date='';throw Error(next.error)}
-  data=next;offset=data.now-Date.now()
+  if(seasonView&&(needsSeason||!calendar||data?.day!==next.day)){
+    const result=await (await fetch('/api/nba/upcoming?from='+next.day)).json()
+    if(n!==serial)return
+    if(result.error)throw Error(result.error)
+    calendar=result.dates
+    needsSeason=false
+  }
+  offset=next.now-Date.now()
+  if(auto&&data&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)&&!modal.open){
+    // Don't rebind button indexes to unseen prices while the player types.
+    data.nba=next.nba;data.now=next.now;data.games=next.games
+    if($('.ticker')){
+      const x=$('.score-strip').scrollLeft
+      $('.ticker').outerHTML=ticker()
+      if($('.score-strip'))$('.score-strip').scrollLeft=x
+    }
+    if(page==='room'&&$('.scroll')){
+      const temp=document.createElement('div')
+      temp.innerHTML=room()
+      if(temp.querySelector('.scroll'))$('.scroll').innerHTML=temp.querySelector('.scroll').innerHTML
+    }
+    if(page==='sports'&&$('#game'))$('#game').innerHTML=new DOMParser().parseFromString(ticket(),'text/html').querySelector('#game').innerHTML
+    return
+  }
+  data=next
   if(page==='sports'&&selected&&!current()){selected='';slip=[]}
-  if(auto&&(modal.open||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)))return
+  if(auto&&modal.open&&modal.dataset.box)await gameBox(modal.dataset.box,true)
   render()
 }
 function route(){
+  seasonView=false
   ;[page,arg]=location.hash.slice(1).split('/')
   page=page||'home'
   if(page!=='sports'){date='';league='All sports';market='All markets';slip=[]}
@@ -116,17 +215,18 @@ function events(short=false){
   const arr=data.slate.filter(e=>league==='All sports'||e.league===league).sort((a,b)=>Number(b.status==='live')-Number(a.status==='live'))
   const practice=page==='sports'&&current()?.type==='practice'
   const tabs=short?['All sports',...new Set(data.slate.map(e=>e.league))].slice(0,6):['All sports',...(practice?[...new Set(data.slate.map(e=>e.league))]:data.leagues)]
-  const status=practice?'Fictional events • simulated prices and scores':(data.feed.nba==='Connected'?'NBA feed connected':'NBA live feed unavailable')+' · '+data.feed.other.length+' other feeds connected · '+(data.feed.odds==='No key'?'Odds key required':'Odds feed '+data.feed.odds)
+  const status=practice?'Fictional events • simulated prices and scores':(data.feed.nba==='Connected'?'NBA.com connected':data.nba.games.length?'NBA scores may be delayed':'No NBA games synced for today')+' · '+data.feed.other.length+' other feeds connected · '+(data.feed.odds==='No key'?'No current prices':'Odds feed '+data.feed.odds)
   return (short?'':choices(tabs,league,'league'))+'<div class="box board">'+(short?choices(tabs,league,'league'):'')+
     '<div class="caption">'+esc(status)+'</div>'+
     (arr.length?arr.slice(0,short?6:arr.length).map(e=>{
-      const label=e.status==='upcoming'?(practice?'Practice':time(e.start)+' CT'):e.status
+      const detail=e.nba&&data.nba.games.find(g=>g.game_id===e.external)
+      const label=detail?gameTime(detail):e.status==='upcoming'?(practice?'Practice':time(e.start)+' CT'):e.status
       const buttons=e.markets.map((m,i)=>({...m,index:i})).filter(m=>market==='All markets'||types[m.kind]===market)
       const enabled=current()?.mine&&current()?.status==='active'&&current().date===data.date
       const stats=e.players?.filter(p=>p.played).sort((a,b)=>b.points-a.points).map(p=>esc(p.name)+' · '+p.points+' pts').join('<br>')
       const fresh=e.checked&&data.now-e.checked<150000
       return `<div class="event"><div class="between"><div class="row"><b class="league">${esc(e.league)}</b><span class="status ${e.status==='live'&&fresh?'lime':''}">${esc(e.status==='live'&&!fresh?'Last reported':label)}</span></div><small>${esc(e.source)}${e.checked?' · '+time(e.checked)+' CT':''}</small></div>
-      <div class="match">${e.teams.map((name,i)=>'<div class="row"><span class="badge t'+((name.charCodeAt(1)||0)%6)+'">'+esc(e.codes?.[i]||name.slice(0,3).toUpperCase())+'</span>'+esc(name)+(e.score?'<strong>'+e.score[i]+'</strong>':'')+'</div>').join('<em>at</em>')}${short?link('sports',I('chev'),'more'):''}</div>
+      <div class="match">${e.teams.map((name,i)=>'<div class="row"><span class="badge t'+((name.charCodeAt(1)||0)%6)+'">'+esc(e.codes?.[i]||name.slice(0,3).toUpperCase())+'</span>'+esc(name)+(e.score?'<strong>'+e.score[i]+'</strong>':'')+'</div>').join('<em>at</em>')}${e.nba?btn('box:'+e.external,'Details '+I('chev',15),'bare more'):short?link('sports',I('chev'),'more'):''}</div>
       ${!short&&stats?'<details><summary>Player stats</summary><p>'+stats+'</p></details>':''}
       ${short?'':buttons.length?'<div class="prices">'+buttons.map(m=>btn('pick:'+data.slate.indexOf(e)+','+m.index,'<small>'+types[m.kind]+' · '+esc(m.book||'Practice')+'</small>'+esc(m.label)+'<b>'+odds(m.price)+'</b>',slip.some(l=>l.event===e.id&&l.key===m.key)?'chosen':'')).join('')+'</div>'+(!enabled?'<small>Choose an active Game for this date to play.</small>':''):e.status==='upcoming'?'<small>No verified prices available for this market.</small>':''}</div>`
     }).join(''):empty('No verified events loaded for this selection.'))+'</div>'
@@ -149,8 +249,8 @@ function ticket(){
 function sports(){
  const practice=current()?.type==='practice'
  return heading(practice?'Practice Arena':'Sports',practice?link('sports','Exit practice','more'):btn('practice','Practice mode'))+
-   (practice?'<p class="lime">Practice only · All matchups and results are fictional. No wallet changes.</p>':'<div class="between tools">'+choices(['Today','Tomorrow'],data.date===data.day?'Today':data.date===data.tomorrow?'Tomorrow':'','date')+'<input aria-label="Schedule date" type="date" id="date" value="'+data.date+'"><small>Central Time</small></div>')+
-   '<div class="split"><section>'+choices(['All markets',...Object.values(types)],market,'market')+events()+'</section>'+ticket()+'</div>'
+   (practice?'<p class="lime">Practice only · All matchups and results are fictional. No wallet changes.</p>':'<div class="between tools">'+choices(['Today','Tomorrow','Rest of Season'],seasonView?'Rest of Season':data.date===data.day?'Today':data.date===data.tomorrow?'Tomorrow':'','date')+'<input aria-label="Schedule date" type="date" id="date" value="'+data.date+'"><small>Central Time</small></div>')+
+   (seasonView?calendarPage():'<div class="split"><section>'+choices(['All markets',...Object.values(types)],market,'market')+events()+'</section>'+ticket()+'</div>')
 }
 function bets(){
  if(!my())return gated()
@@ -222,16 +322,17 @@ function wallet(){
 }
 function render(){
  const pages={home,games:()=>rooms(false),mine:()=>rooms(true),room,sports,bets,leaders,profile,wallet,invite:()=>gated()}
- const scrolls=[...document.querySelectorAll('.tabs,.scroll,nav')].map(n=>n.scrollLeft)
- root.innerHTML=nav()+'<main class="wrap">'+(Object.hasOwn(pages,page)?pages[page]:home)()+'</main><footer class="wrap">RivalPicks · Simulated competition only. No real money or cash prizes. All times Central.</footer>'
+ const scrolls=[...document.querySelectorAll('.score-strip,.tabs,.scroll,nav')].map(n=>n.scrollLeft)
+ root.innerHTML=nav()+ticker()+'<main class="wrap">'+(Object.hasOwn(pages,page)?pages[page]:home)()+'</main><footer class="wrap">RivalPicks · Simulated competition only. No real money or cash prizes. All times Central.</footer>'
  if($('#size'))$('#size').value=size
- document.querySelectorAll('.tabs,.scroll,nav').forEach((n,i)=>n.scrollLeft=scrolls[i]||0)
+ document.querySelectorAll('.score-strip,.tabs,.scroll,nav').forEach((n,i)=>n.scrollLeft=scrolls[i]||0)
  if($('.chat'))$('.chat').scrollTop=$('.chat').scrollHeight
  clocks()
  if(page==='invite'&&!modal.open&&/^[a-fA-F0-9]{12}$/.test(arg))handle('code:'+arg)
 }
 
 function popup(title,body){
+ delete modal.dataset.box
  modal.innerHTML=heading(title,btn('close',I('close'),'bare'))+body
  if(!modal.open)modal.showModal()
 }
@@ -257,7 +358,7 @@ async function handle(raw){
    return popup({create:'Create private Game',quick:'Quick Join',code:'Join by code',join:esc(g?.name)}[action],'<form id="'+action+'">'+
      (action==='create'?'<label>Game name<input required name="name" maxlength="40" minlength="3"></label>':'')+
      (action==='code'?'<label>Access code<input name="code" value="'+esc(v)+'" required></label>':action==='join'?'<input type="hidden" name="game" value="'+g.id+'">':'<label>Game size<select name="cap">'+sizes()+'</select></label>')+
-     '<p>Starts '+dateLabel(data.tomorrow)+' at 12:00 AM CT. You’ll start with 100 coins. Entry comes from your '+money(me().balance)+' demo balance.</p>'+(data.feed.odds==='No key'?'<small>Odds are not connected. Picks require verified prices. Practice is available now.</small>':'')+'<button class="primary">Confirm $10 demo entry</button></form>')
+     '<p>Starts '+dateLabel(data.tomorrow)+' at 12:00 AM CT. You’ll start with 100 coins. Entry comes from your '+money(me().balance)+' demo balance.</p>'+(data.feed.odds==='No key'?'<small>Picks open when verified prices are available. Practice is available now.</small>':'')+'<button class="primary">Confirm $10 demo entry</button></form>')
  }
  if(action==='share'){
    const g=getRoom(arg)
@@ -279,7 +380,15 @@ async function handle(raw){
    await post({action,avatar:+v,body:v,to:v,game:arg})
    show(action==='avatar'?'Picture updated':action==='invite'?'Invite sent':'Friends updated');return refresh()
  }
- if(action==='date'){date=v==='Today'?'':data.tomorrow;return refresh()}
+ if(action==='box')return gameBox(v)
+ if(action==='month'){month=v;return render()}
+ if(action==='slate'){seasonView=false;date=v;league='NBA';return refresh()}
+ if(action==='date'){
+   seasonView=v==='Rest of Season'
+   needsSeason=true
+   date=v==='Tomorrow'?data.tomorrow:''
+   return refresh()
+ }
  if(action==='pick'){
    const [i,j]=v.split(','),e=data.slate[i],m=e.markets[j]
    if(!current()?.mine||current().status!=='active'||current().date!==data.date)return show('Select an active Game for this date first.')
@@ -309,7 +418,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
  if(e.target.id==='size'){size=e.target.value;render()}
  if(e.target.id==='game')go('sports'+(e.target.value?'/'+e.target.value:''))
- if(e.target.id==='date'){date=e.target.value;refresh().catch(err=>show(err.message))}
+ if(e.target.id==='club'){teamFilter=e.target.value;render()}
+ if(e.target.id==='date'){seasonView=false;date=e.target.value;refresh().catch(err=>show(err.message))}
 })
 document.addEventListener('input',e=>{
  if(e.target.name==='stake'){
@@ -350,6 +460,21 @@ document.addEventListener('submit',async e=>{
  }finally{submitting=false}
 })
 window.addEventListener('hashchange',route)
+if(window.EventSource){
+ const stream=new EventSource('/api/nba/stream')
+ stream.addEventListener('update',event=>{
+   const slate=JSON.parse(event.data)
+   if(data&&slate.date===data.nba.date){
+     data.nba=slate
+     if(calendar&&slate.games.length)calendar[slate.date]=slate.games
+   }
+   if(!calendar||!calendar[slate.date])needsSeason=true
+   if(data&&!document.hidden&&!submitting)refresh(true).catch(()=>show('Scoreboard reconnecting…'))
+ })
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&data)refresh(true).catch(()=>show('Reconnecting…'))
+})
 setInterval(clocks,1000)
 setInterval(()=>{if(!document.hidden)refresh(true).catch(()=>show('Connection interrupted. Retrying…'))},5000)
 route()

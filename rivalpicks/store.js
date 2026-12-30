@@ -1,8 +1,10 @@
+import {migrateNBA,consumeNBA,validateNBA} from './nba.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
 import { check, uid, day, shift, midnight, product, money, practice, grade, settle } from './rules.js'
 
 export function open(path='rival.sqlite'){
+  if(/^postgres(ql)?:/.test(path))throw Error('RivalPicks Node requires a SQLite file path. Use PostgreSQL only with the standalone NBA importer.')
   const db=new DatabaseSync(path)
   const all=(sql,...args)=>db.prepare(sql).all(...args)
   const one=(sql,...args)=>db.prepare(sql).get(...args)
@@ -28,6 +30,7 @@ export function open(path='rival.sqlite'){
     CREATE INDEX IF NOT EXISTS gamesday ON games(date,status);
     CREATE INDEX IF NOT EXISTS mybets ON bets(u);
   `)
+  migrateNBA(db)
   function tx(fn){
     db.exec('BEGIN IMMEDIATE')
     try{const out=fn();db.exec('COMMIT');return out}
@@ -36,7 +39,13 @@ export function open(path='rival.sqlite'){
   const audit=(t,ref,action,data)=>run('INSERT INTO audit VALUES(NULL,?,?,?,?)',t,ref,action,JSON.stringify(data))
   const event=id=>JSON.parse(one('SELECT data FROM events WHERE id=?',id)?.data||'null')
   const put=e=>run('INSERT OR REPLACE INTO events VALUES(?,?,?)',e.id,day(e.start),JSON.stringify(e))
-  const events=d=>all('SELECT data FROM events WHERE date=?',d).map(x=>JSON.parse(x.data))
+  const events=d=>{
+    const rows=all('SELECT data FROM events WHERE date=?',d).map(x=>JSON.parse(x.data))
+    // Only use the legacy calendar as a labeled, read-only fallback before seeding.
+    const imported=one('SELECT 1 FROM nba_games WHERE game_date_ct<=? LIMIT 1',d)
+    return rows.filter(e=>e.league!=='NBA'||e.nba||!imported).map(e=>
+      e.league==='NBA'&&!e.nba?{...e,markets:[]}:e)
+  }
   const balance=u=>one('SELECT coalesce(sum(cents),0) n FROM wallet WHERE u=?',u).n
   const cash=(u,g,reason,cents,t)=>run('INSERT INTO wallet VALUES(NULL,?,?,?,?,?)',u,g,reason,cents,t)
   const game=id=>one('SELECT * FROM games WHERE id=?',id)
@@ -72,13 +81,15 @@ export function open(path='rival.sqlite'){
     check(typeof id==='string'&&/^[a-f0-9-]{16,50}$/.test(id)&&!one('SELECT 1 FROM bets WHERE id=?',id),'Duplicate or invalid ticket')
     check(Number.isFinite(stake)&&stake>=0.01&&stake<=entry.coins/100&&money(stake)===stake,'Check stake and available coins')
     check(Array.isArray(legs)&&legs.length>=1&&legs.length<=8&&new Set(legs.map(l=>l.event)).size===legs.length,'Select 1–8 different events')
+    consumeNBA({one,all,run,put,event})
     const locked=legs.map(l=>{
       const e=event(l.event)
       check(e&&day(e.start)===g.date&&e.status==='upcoming'&&e.start>t&&(!e.lock||e.lock>t)&&
         (e.practice?e.practice===g.id:g.type!=='practice'&&e.checked>t-900000),'Event locked or ineligible')
       const pick=e.markets.find(m=>m.key===l.key)
       check(pick&&pick.price===l.price&&(e.practice||pick.expires>t),'Line changed or expired. Reselect your pick.')
-      return {...pick,event:e.id,date:g.date,match:e.teams.join(' at '),source:e.source,result:'pending'}
+      if(e.league==='NBA')validateNBA(one,e,pick,t)
+      return {...pick,game_id:e.league==='NBA'?e.external:undefined,accepted_at:t,event:e.id,date:g.date,match:e.teams.join(' at '),source:e.source,result:'pending'}
     })
     check(Number.isSafeInteger(Math.round(stake*100)*Math.ceil(product(locked))+entry.coins)&&stake*product(locked)<=1e10,'Return too large')
     run('INSERT INTO bets VALUES(?,?,?,?,?,?,?,?)',id,g.id,user.id,Math.round(stake*100),JSON.stringify(locked),'pending',0,t)
@@ -207,6 +218,7 @@ export function open(path='rival.sqlite'){
     run("UPDATE games SET status='awaiting' WHERE id=?",id)
   }
   function advance(t){
+    consumeNBA({one,all,run,put,event})
     for(const g of all("SELECT id FROM games WHERE type='practice' AND status='active' AND date<?",day(t)))finishPractice(g.id)
     tick(t)
   }

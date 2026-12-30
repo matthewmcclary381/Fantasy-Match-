@@ -12,7 +12,6 @@ const routes={
  WNBA:['basketball/wnba','basketball_wnba']
 }
 export const leagues=Object.keys(routes)
-const nba='https://cdn.nba.com/static/json/'
 const api='https://api.the-odds-api.com/v4/sports/'
 const team=c=>teams[c]?.slice(0,2).join(' ')
 const nbaId=(start,a,b)=>'nba-'+day(start)+'-'+a+'-'+b
@@ -24,22 +23,6 @@ function status(label,live,final,score,ties=false){
   if(/suspend|delay|tbd/i.test(label))return 'delayed'
   if(final)return score.every(valid)&&(ties||score[0]!==score[1])?'final':'unconfirmed'
   return live?'live':'upcoming'
-}
-export function nbaRow(raw,old,box=false){
-  const pair=[raw.awayTeam,raw.homeTeam],codes=pair.map(r=>r?.teamTricode)
-  const start=Date.parse(raw.gameDateTimeUTC||raw.gameTimeUTC)||old?.start
-  if(!codes.every(c=>team(c))||!start||!/^\d{10}$/.test(raw.gameId)||codes[0]===codes[1])return
-  if(old&&(old.external&&old.external!==raw.gameId||String(old.codes)!==String(codes)))return
-  const pts=pair.map(x=>x.score),label=(raw.gameStatusText||'').trim()
-  let state=status(label,raw.gameStatus===2,raw.gameStatus===3&&/^final/i.test(label)&&Math.min(...pts)>0,pts)
-  if(state==='upcoming'&&raw.gameStatus!==1)state='unconfirmed'
-  const e={...old,id:old?.id||nbaId(start,...codes),external:raw.gameId,teams:codes.map(team),codes,start,league:'NBA',
-    source:'NBA.com',status:state,score:['live','final'].includes(state)&&pts.every(valid)?pts.map(Number):null,checked:Date.now(),markets:old?.markets||[]}
-  if(box&&pair.every(x=>Array.isArray(x.players)&&x.players.length)){
-    e.players=pair.flatMap(x=>x.players.map(p=>({name:p.name||[p.firstName,p.familyName].join(' '),played:p.played==='1'||p.played===1||p.played===true,points:p.statistics?.points})))
-    e.boxFinal=state==='final'
-  }
-  return e
 }
 export function scoreboard(league,raw){
   const c=raw.competitions?.[0],s=raw.status?.type||c?.status?.type
@@ -95,23 +78,12 @@ export function connect(store,read=get,env=process.env){
       if(!event(id))put({id,external,league:'NBA',teams:[team(a),team(b)],codes:[a,b],start,source:'Saved NBA schedule • Dec 28, 2026',status:'upcoming',markets:[]})
     }
   })
+  tx(()=>store.advance(Date.now()))
   const busy=new Set(),last=new Map()
   async function task(key,interval,fn){
     if(busy.has(key)||Date.now()-(last.get(key)||0)<interval)return
     busy.add(key);last.set(key,Date.now())
     try{await fn();health[key]='Connected'}catch{health[key]='Unavailable'}finally{busy.delete(key)}
-  }
-  function mergeNBA(raw,box=false){
-    const row=nbaRow(raw)
-    const candidate=row&&event(row.id)
-    const old=candidate?.external===raw.gameId?candidate:eventByExternal(raw.gameId)||candidate
-    const next=nbaRow(raw,old,box)
-    if(next&&!(old&&ended.includes(old.status)&&!ended.includes(next.status)))put(next)
-  }
-  function eventByExternal(id){
-    if(!id)return
-    const row=store.one("SELECT data FROM events WHERE json_extract(data,'$.external')=?",id)
-    if(row)return JSON.parse(row.data)
   }
   function schedule(league,from,to,interval,key){
     return task(key,interval,async()=>{
@@ -150,11 +122,13 @@ export function connect(store,read=get,env=process.env){
         const current=event(e.id)
         if(current.status==='upcoming'){
           quoted.add(e.id)
-          put({...current,markets,lock:Math.min(start,current.start)})
+          const direct=current.markets.filter(m=>m.snapshot_id&&m.expires>Date.now())
+          const imported=markets.filter(m=>!direct.some(d=>d.kind===m.kind)).map(m=>({...m,provider:'odds-api'}))
+          put({...current,markets:[...direct,...imported],lock:Math.min(start,current.start)})
         }
       }
       for(const date of [day(Date.now()),shift(day(Date.now()),1)]){
-        for(const e of events(date))if(e.league===league&&e.markets.length&&!quoted.has(e.id))put({...e,markets:[]})
+        for(const e of events(date))if(e.league===league&&e.markets.length&&!quoted.has(e.id))put({...e,markets:e.markets.filter(m=>m.snapshot_id)})
       }
     })
     health.odds=health['odds-'+league]
@@ -166,28 +140,16 @@ export function connect(store,read=get,env=process.env){
   async function refresh(){
     const date=day(Date.now()),pending=new Set()
     for(const b of all("SELECT legs FROM bets WHERE status='pending'"))for(const l of JSON.parse(b.legs))if(l.result==='pending')pending.add(l.event)
-    const jobs=[task('NBA calendar',300000,async()=>{
-      const data=await read(nba+'staticData/scheduleLeagueV2_1.json')
-      tx(()=>{for(const d of data.leagueSchedule.gameDates)for(const raw of d.games)mergeNBA(raw)})
-    }),task('NBA',30000,async()=>{
-      const data=await read(nba+'liveData/scoreboard/todaysScoreboard_00.json')
-      tx(()=>{for(const raw of data.scoreboard.games)mergeNBA(raw)})
-    })]
+    const jobs=[]
     const days=new Set(wanted);wanted.clear()
     for(const league of leagues.filter(l=>routes[l][0])){
       jobs.push(schedule(league,shift(date,-1),shift(date,1),60000,league))
       jobs.push(schedule(league,shift(date,2),shift(date,8),3600000,'week-'+league))
       for(const d of days)if(d<shift(date,-1)||d>shift(date,8))jobs.push(schedule(league,d,shift(d,1),3600000,league+d))
     }
-    const watch=new Set([...pending,...events(date).filter(e=>e.league==='NBA'&&e.start<Date.now()).map(e=>e.id)])
-    for(const id of watch){
+    for(const id of pending){
       const e=event(id)
-      if(!e||e.practice||e.start>Date.now())continue
-      if(e.league==='NBA'&&e.external&&!e.boxFinal)jobs.push(task('box-'+id,45000,async()=>{
-        const data=await read(nba+'liveData/boxscore/boxscore_'+e.external+'.json')
-        if(data.game.gameId===e.external)mergeNBA(data.game,true)
-      }))
-      else if(e.league!=='NBA'&&day(e.start)<shift(date,-1))requestDate(day(e.start))
+      if(e&&!e.practice&&e.league!=='NBA'&&day(e.start)<shift(date,-1))requestDate(day(e.start))
     }
     await Promise.all(jobs)
     await Promise.all((env.ODDS_LEAGUES||'NBA').split(',').map(l=>lines(l.trim())))

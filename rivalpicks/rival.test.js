@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {open} from './store.js'
 import {app,view} from './server.js'
-import {connect,nbaRow,prices,scoreboard} from './feeds.js'
+import {connect,prices,scoreboard} from './feeds.js'
 import {uid,day,midnight,grade,settle,shift} from './rules.js'
 const start=midnight('2026-12-30'),end=midnight('2026-12-31')
 function setup(){
@@ -96,10 +96,15 @@ test('three-way tied winners split all 4000 cents including remainder',()=>{
 })
 test('feed import joins only fresh prices to verified matchups and keeps secrets out of responses',async()=>{
  const s=open(':memory:'),now=Date.now(),stamp=new Date(now+7200000).toISOString()
- const raw={gameId:'0099999999',gameDateTimeUTC:stamp,gameStatus:1,gameStatusText:'Scheduled',awayTeam:{teamTricode:'CHI'},homeTeam:{teamTricode:'BOS'}}
- const read=async url=>{
-   if(url.includes('scheduleLeague'))return {leagueSchedule:{gameDates:[{games:[raw]}]}}
-   if(url.includes('todaysScoreboard'))return {scoreboard:{games:[]}}
+ const raw={gameId:'0022600999'}
+ const f=connect(s,read,{ODDS_API_KEY:'privateKey'})
+ s.run(`INSERT INTO nba_games(game_id,game_date_ct,tipoff_utc,tipoff_ct,home_team,away_team,
+     home_tricode,away_tricode,home_id,away_id,status,season_type,last_synced_at)
+     VALUES(?,?,?,?,'Boston Celtics','Chicago Bulls','BOS','CHI','1','2','scheduled','regular',?)`,
+     raw.gameId,day(Date.parse(stamp)),stamp,stamp,new Date(now).toISOString())
+ s.tx(()=>s.advance(now))
+ async function read(url){
+   assert(!url.includes('cdn.nba.com'))
    if(url.includes('api.the-odds-api.com')){
      assert(url.includes('privateKey'))
      const row={away_team:'Chicago Bulls',home_team:'Boston Celtics',commence_time:stamp,bookmakers:[{key:'book',title:'Book',last_update:new Date(now).toISOString(),markets:[{key:'h2h',outcomes:[{name:'Chicago Bulls',price:2.3}]}]}]}
@@ -107,7 +112,6 @@ test('feed import joins only fresh prices to verified matchups and keeps secrets
    }
    return {events:[]}
  }
- const f=connect(s,read,{ODDS_API_KEY:'privateKey'})
  await f.refresh()
  const state=view(s,f,'',day(Date.parse(stamp)),'',now)
  const e=state.slate.find(e=>e.external===raw.gameId)
@@ -137,12 +141,8 @@ test('market grading, cancelled legs, draw and DNP, pending stats and parlay rep
  assert.equal(slip('pushed').status,'pushed')
  assert.equal(slip('won','lost').paid,0)
 })
-test('NBA and ESPN final status validation and stale price filtering',()=>{
- const raw={gameId:'0022600001',gameTimeUTC:new Date(start).toISOString(),gameStatus:3,gameStatusText:'Final/OT',awayTeam:{teamTricode:'CHI',score:110},homeTeam:{teamTricode:'BOS',score:112}}
- const e=nbaRow(raw)
- assert.equal(e.status,'final')
- assert.notEqual(nbaRow({...raw,gameStatusText:'Delayed'}).status,'final')
- assert.notEqual(nbaRow({...raw,homeTeam:{teamTricode:'BOS',score:110}}).status,'final')
+test('ESPN final status validation and stale price filtering',()=>{
+ const e={league:'NBA',teams:['Chicago Bulls','Boston Celtics']}
  const row={bookmakers:[{key:'test',last_update:new Date(start).toISOString(),markets:[{key:'h2h',outcomes:[{name:'Chicago Bulls',price:2.5}]}]}]}
  assert.equal(prices(e,row,start)[0].side,0)
  assert.deepEqual(prices(e,row,start+660000),[])

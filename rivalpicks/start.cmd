@@ -7,5 +7,10 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Starting RivalPicks. Open the address printed below in your browser.
-node --env-file-if-exists=.env server.js
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" run_live.py
+) else (
+  echo NBA updates are offline. Run setup-nba.cmd once to enable them.
+  node --env-file-if-exists=.env server.js
+)
 if errorlevel 1 pause

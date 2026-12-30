@@ -153,3 +153,42 @@ footer.wrap{font-size:12px;color:#8a98a9;padding:28px 0 38px;margin-top:32px;bor
  .prices button{font-size:13px;padding:8px}.event .between{gap:4px}
  .wallet{font-size:12px}.notice{padding:5px}.actions .avatar{width:28px;height:28px}
 }
+
+/* NBA scoreboard and season calendar */
+.ticker{background:#101722;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.ticker .wrap,.score-strip,.ticker-brand,.score-team{display:flex;align-items:center}
+.ticker-brand{padding:0 22px 0 0;display:grid;gap:3px;grid-template-columns:auto auto;column-gap:9px}
+.ticker-brand svg{color:var(--lime);grid-row:1/3}
+.ticker-brand small{margin:0}
+.score-strip{overflow:auto;scrollbar-width:thin;flex:1;padding:11px 0;scrollbar-color:#324052 transparent}
+.score-tile,.fixture{display:grid;gap:4px;background:none;border:0;text-align:left;justify-content:stretch;border-radius:0;line-height:1.25}
+.score-tile{flex:1;min-width:125px;max-width:200px;padding:3px 20px;border-left:1px solid var(--line);font-size:13px}
+.score-tile .when,.tip{color:#b6c4d5;font-weight:600;font-size:12px}
+.live .when,.live .tip,.live strong{color:var(--lime)}
+.score-team{gap:9px}
+.score-team small,.tip small{margin:0;font-weight:400}
+.score-team strong{margin-left:auto;font-size:15px}
+.score-team i{display:block;width:4px;height:13px;border-radius:3px;transform:skewX(-10deg)}
+.calendar{padding:22px;background:var(--panel);border-radius:14px;border:1px solid var(--line)}
+.calendar>.between{margin-bottom:15px}
+.calendar .tabs{border-bottom:1px solid var(--line);margin-bottom:14px}
+.day-group{margin:20px 0}
+.day-group h3{margin:0}
+.fixtures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:10px}
+.fixture{background:var(--bg);border:1px solid var(--line);border-radius:10px;grid-template-columns:1fr auto;padding:17px;gap:8px 19px;white-space:normal}
+.fixture .tip{grid-area:1/2/3/3;align-self:center;text-align:right;font-variant-numeric:tabular-nums}
+.fixture .tip small{margin-top:6px}
+.fixture .score-team b{font-weight:600}
+.fixture.detail{margin-top:5px}
+dialog[data-box]{width:min(95%,530px)}
+@media(max-width:680px){
+ .ticker-brand{display:flex;flex-direction:column;gap:2px;padding-right:12px;font-size:12px}
+ .score-tile{min-width:110px;padding:0 12px}
+ .score-tile .when{font-size:11px}
+ .score-strip{padding:9px 0}
+ .calendar{padding:12px}
+ .fixture{padding:12px;gap:6px;font-size:13px}
+ .calendar select{max-width:50%}
+ .fixture .score-team{gap:6px}
+ .fixture .score-team small{display:none}
+}

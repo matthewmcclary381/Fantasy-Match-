@@ -1,3 +1,4 @@
+import {nbaToday,nbaRoutes} from './nba.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
@@ -29,11 +30,17 @@ export function view(s,feed,u,date,room,t){
   const detail=games.find(g=>g.id===room)
   const slate=s.events(date).filter(e=>e.practice?detail?.id===e.practice:detail?.type!=='practice').map(e=>{
     const active=e.status==='upcoming'&&e.start>t&&(!e.lock||e.lock>t)
-    return {...e,status:!active&&e.status==='upcoming'?'unconfirmed':e.status,markets:active?e.markets.filter(m=>e.practice||m.expires>t&&e.checked>t-900000):[]}
+    return {...e,status:!active&&e.status==='upcoming'?'unconfirmed':e.status,markets:active?e.markets.filter(m=>e.practice||m.expires>t&&e.checked>t-(e.nba?90000:900000)):[]}
   }).sort((a,b)=>a.start-b.start)
+  const nba=nbaToday(s,t,detail?.status==='awaiting'?detail.date:today)
+  const fresh=nba.games.some(row=>Date.parse(row.last_synced_at)>t-90000)
+  const betting=!!s.one(`SELECT 1 FROM nba_games WHERE game_date_ct=? AND status='scheduled'
+    AND hold IS NULL AND julianday(tipoff_utc)>julianday(?) AND julianday(odds_at)>julianday(?)
+    AND julianday(last_synced_at)>julianday(?) LIMIT 1`,today,new Date(t).toISOString(),
+    new Date(t-90000).toISOString(),new Date(t-90000).toISOString())
   const me=users.find(p=>p.id===u)
-  return {now:t,day:today,tomorrow:shift(today,1),date,games,users,history,leagues,slate,
-    feed:{nba:feed.health.NBA,odds:feed.health.odds,other:leagues.filter(l=>feed.health[l]==='Connected')},
+  return {now:t,day:today,tomorrow:shift(today,1),date,games,users,history,leagues,slate,nba,
+    feed:{nba:fresh?'Connected':nba.games.length?'Last sync':'No games synced',odds:betting?'NBA.com':feed.health.odds,other:leagues.filter(l=>feed.health[l]==='Connected')},
     me:me&&{...me,balance:s.balance(u)},...(me?{
       chat:detail?.mine?all('SELECT * FROM chat WHERE g=? ORDER BY id DESC LIMIT 100',room).reverse():[],
       wallet:all('SELECT * FROM wallet WHERE u=? ORDER BY id DESC',u),
@@ -47,7 +54,8 @@ export function app(s,feed,clock=Date.now){
   const attempts=new Map()
   const files={'/':'index.html','/style.css':'style.css','/app.js':'app.js','/hero.webp':'hero.webp','/logo.svg':'logo.svg'}
   const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript; charset=utf-8',webp:'image/webp',svg:'image/svg+xml'}
-  return http.createServer(async(req,res)=>{
+  const nba=nbaRoutes(s,clock)
+  const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
@@ -62,6 +70,7 @@ export function app(s,feed,clock=Date.now){
       }
       res.setHeader('Content-Type','application/json')
       const send=obj=>res.end(JSON.stringify(obj))
+      if(req.method==='GET'&&url.pathname.startsWith('/api/nba/'))return nba.handle(url,res,send)
       if(url.pathname==='/api/state'&&req.method==='GET'){
         const t=clock(),user=session(req,t),date=url.searchParams.get('date')||day(t)
         check(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&Math.abs(Date.parse(date)-t)<370*86400000,'Select a date within one year')
@@ -106,9 +115,12 @@ export function app(s,feed,clock=Date.now){
         run('DELETE FROM sessions WHERE token=?',digest(req.headers.cookie?.match(/(?:^|; *)rp=([a-f0-9]+)/)?.[1]||''))
         cookie('',0);return send({ok:true})
       }
-      const now=clock()
-      tx(()=>s.advance(now))
-      const id=tx(()=>{const id=s.action(user,a,now);s.advance(now);return id})
+      const id=tx(()=>{
+        s.advance(clock())
+        const id=s.action(user,a,clock())
+        s.advance(clock())
+        return id
+      })
       return send({ok:true,id})
     }catch(e){
       res.statusCode=e.status||((e instanceof SyntaxError||e instanceof TypeError)?400:500)
@@ -116,6 +128,8 @@ export function app(s,feed,clock=Date.now){
       res.end(JSON.stringify({error:e.status?e.message:'Request failed'}))
     }
   })
+  server.on('close',nba.close)
+  return server
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const store=open(process.env.DATABASE),feed=connect(store)

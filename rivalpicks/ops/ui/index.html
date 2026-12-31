@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0B1018">
+  <title>RivalOps • Control Center</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="logo.svg" alt="">
+      <div>
+        <strong>RivalOps</strong>
+        <span>Your Picks. Your Rivals. Your Pot.</span>
+      </div>
+    </div>
+    <p id="headline">Loading status…</p>
+  </header>
+  <main>
+    <section class="grid" id="services"></section>
+    <section class="panel">
+      <h2>Sports data</h2>
+      <p id="sync">—</p>
+      <p id="games">—</p>
+      <p id="bots">—</p>
+    </section>
+    <section class="panel">
+      <h2>iPhone share link</h2>
+      <p class="muted">Anyone with the full link can use the demo. Send it only to trusted friends. This Control Center is never published on that link.</p>
+      <div class="share">
+        <input id="share" readonly value="">
+        <button type="button" id="copy">Copy</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Database backup</h2>
+      <p id="backup">—</p>
+      <button type="button" data-action="backup">Back up now</button>
+    </section>
+    <section class="panel">
+      <h2>Auto-start at Windows login</h2>
+      <p id="autostart">—</p>
+      <button type="button" id="autostartBtn">Enable auto-start</button>
+    </section>
+    <section class="panel">
+      <h2>Recent errors</h2>
+      <pre id="errors">None</pre>
+    </section>
+    <section class="row">
+      <button type="button" data-all="start">Start all</button>
+      <button type="button" data-all="restart">Restart all</button>
+      <button type="button" data-all="stop">Stop all</button>
+      <a class="button" href="http://127.0.0.1:4188/" target="_blank" rel="noreferrer">Open RivalPicks</a>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

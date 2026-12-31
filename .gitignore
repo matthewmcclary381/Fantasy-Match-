@@ -5,3 +5,7 @@ dist/
 .dev.vars*
 .wrangler/
 .DS_Store
+rivalpicks/logs/
+rivalpicks/backups/
+rivalpicks/ops-data/
+rivalpicks/*.log

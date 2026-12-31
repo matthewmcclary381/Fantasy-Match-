@@ -12,6 +12,68 @@ Use the **rivalpicks** branch. Keep the entire repository together, including th
 
 **Subsequent starts** — double-click **start.cmd**. It runs Node and the worker if the environment exists. Otherwise it starts Node alone with the saved schedule and practice mode. Keep the terminal open. Press Ctrl+C to shut down. No npm packages or paid key are required for NBA.com data.
 
+## Everyday launcher (recommended)
+
+Use this instead of keeping several command windows open. The supervisor starts the Node server, the Python NBA worker, the in-process exhibition bots, optional Cloudflare sharing, hourly SQLite backups, and settlement checks. It runs in the background with no console window.
+
+1. Finish **First run** above once so `.venv` and the season import exist.
+2. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) if you want the iPhone share link. Quick tunnels are free and need no Cloudflare account.
+3. Open Command Prompt or PowerShell in the `rivalpicks` folder.
+
+**Start**
+
+```bat
+rivalpicks.cmd start
+```
+
+**Stop**
+
+```bat
+rivalpicks.cmd stop
+```
+
+**Restart**
+
+```bat
+rivalpicks.cmd restart
+```
+
+**Status**
+
+```bat
+rivalpicks.cmd status
+```
+
+PowerShell equivalents: `.\rivalpicks.ps1 start` and the same verbs. On macOS or Linux: `sh rivalpicks.sh start`.
+
+**Open the apps**
+
+- RivalPicks: [http://127.0.0.1:4188/](http://127.0.0.1:4188/)
+- RivalOps Control Center (this PC only): [http://127.0.0.1:4288/](http://127.0.0.1:4288/)
+
+The Control Center shows each service, start/stop/restart buttons, last NBA sync, stale-data warnings, active games, bot activity, the share link, recent errors, and the last verified backup.
+
+**Share with an iPhone**
+
+1. Start RivalPicks with `rivalpicks.cmd start`.
+2. Wait until status shows a share link, or open the Control Center.
+3. Run `rivalpicks.cmd url` and copy the entire `https://….trycloudflare.com/?pass=…` address.
+4. On the iPhone, turn Wi-Fi off if the PC cannot open the link, then paste the full address into Safari. The `pass=` part is required.
+5. Anyone with that full link can use the demo. Send it only to trusted friends. The Control Center is **not** on that public link.
+
+The hostname changes whenever the tunnel restarts. Run `rivalpicks.cmd url` again after a restart.
+
+**Auto-start at Windows login**
+
+1. Double-click `install-autostart.cmd` and confirm. This adds a shortcut to **your** Startup folder only. It does not need Administrator.
+2. To turn it off, double-click `uninstall-autostart.cmd`, or use the toggle in the Control Center.
+
+**Backups**
+
+The supervisor writes verified copies to `rivalpicks/backups/` and keeps the newest seven. It never invents scores. Settlement still uses the existing server logic and only pays verified finals. Do not commit `.env`, `rival.sqlite`, logs, or backups.
+
+Architecture notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 Equivalent commands from the repository root in PowerShell or Command Prompt:
 
 ```powershell

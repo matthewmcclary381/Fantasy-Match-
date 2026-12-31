@@ -3,6 +3,9 @@
 *.sqlite*
 node_modules/
 *.log
+logs/
+backups/
+ops-data/
 
 .venv/
 __pycache__/

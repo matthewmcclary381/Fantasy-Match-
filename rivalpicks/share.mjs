@@ -97,7 +97,7 @@ if(import.meta.main){
     if(stopping)break
     console.log('Starting Cloudflare (attempt '+(i+1)+'/3)...')
     Object.assign(access,{host:'',key:randomBytes(24).toString('hex'),probe:randomBytes(16).toString('hex')})
-    child=spawn('cloudflared.exe',['tunnel',...flags,'--url','http://127.0.0.1:'+proxy.address().port],{windowsHide:true})
+    child=spawn(process.platform==='win32'?'cloudflared.exe':'cloudflared',['tunnel',...flags,'--url','http://127.0.0.1:'+proxy.address().port],{windowsHide:true})
     let log='',registered=false,ended=false,verified=false,printed=false,visited=false
     let last='',reason='Cloudflare did not supply a temporary address'
     const report=msg=>{if(last!==msg){last=msg;console.log(msg)}}

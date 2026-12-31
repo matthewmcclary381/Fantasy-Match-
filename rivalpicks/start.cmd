@@ -6,6 +6,15 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+node --env-file-if-exists=.env launch-check.mjs
+if errorlevel 10 (
+  pause
+  exit /b 0
+)
+if errorlevel 1 (
+  pause
+  exit /b 1
+)
 echo Starting RivalPicks. Open the address printed below in your browser.
 if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" run_live.py

@@ -136,7 +136,24 @@ export function app(s,feed,clock=Date.now){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const store=open(process.env.DATABASE),feed=connect(store)
   const port=Number(process.env.PORT)||4188,host=process.env.HOST||'127.0.0.1'
-  app(store,feed).listen(port,host,()=>console.log('RivalPicks http://'+host+':'+port))
+  app(store,feed).listen(port,host,async()=>{
+    const root='http://'+host+':'+port
+    console.log('RivalPicks '+root)
+    if(host!=='127.0.0.1'||process.env.NBA_LOGOS==='off')return
+    const queue=teams.slice(),failed=[]
+    async function checkTeam(){
+      while(queue.length){
+        const team=queue.shift()
+        try{
+          const r=await fetch(root+team.logo,{signal:AbortSignal.timeout(13000),redirect:'error'})
+          if(!r.ok||!(await r.text()).includes('<svg'))failed.push(team.code)
+        }catch{failed.push(team.code)}
+      }
+    }
+    await Promise.all(Array.from({length:4},checkTeam))
+    console.log('NBA logos ready: '+(teams.length-failed.length)+'/'+teams.length)
+    if(failed.length)console.warn('Temporarily unavailable: '+failed.join(', ')+'. Retry the page in a minute.')
+  })
   const sync=()=>feed.refresh().catch(()=>console.warn('Feed refresh incomplete'))
   sync()
   setInterval(sync,30000)

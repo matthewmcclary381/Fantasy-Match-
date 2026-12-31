@@ -27,13 +27,14 @@ export function gateway(port,access) {
     if(req.method==='POST'){
       if(req.url!=='/api'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')
         return deny(403,'Invalid request')
-    }else if(req.method!=='GET'||!['/','/logo.svg','/hero.webp','/app.js','/style.css','/api/state','/api/nba/today','/api/nba/upcoming'].includes(url.pathname)&&!/^\/api\/nba\/games\/\d+$/.test(url.pathname))
+    }else if(req.method!=='GET'||!['/','/logo.svg','/hero.webp','/app.js','/style.css','/api/state','/api/nba/today','/api/nba/upcoming'].includes(url.pathname)&&!/^\/nba-logos\/\d{10}\.svg$/.test(url.pathname)&&!/^\/api\/nba\/games\/\d+$/.test(url.pathname))
       return deny(404,'Unknown route')
     const headers={host,cookie:cookies.find(c=>/^rp=[a-f0-9]+$/.test(c))||''}
     if(req.method==='POST')Object.assign(headers,{origin,'content-type':'application/json'})
     const upstream=http.request({hostname:'127.0.0.1',port,method:req.method,
       path:url.pathname+(url.pathname==='/'?'':url.search),headers,timeout:20000},response=>{
-      const out={...response.headers,'cache-control':'private, no-store'}
+      const out={...response.headers}
+      if(!url.pathname.startsWith('/nba-logos/'))out['cache-control']='private, no-store'
       if(entry)out['set-cookie']=['__Host-rpAccess='+key+'; Path=/; HttpOnly; Secure; SameSite=Lax']
       else if(out['set-cookie'])out['set-cookie']=out['set-cookie'].map(c=>/; Secure/i.test(c)?c:c+'; Secure')
       res.writeHead(response.statusCode,out)

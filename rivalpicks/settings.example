@@ -7,3 +7,6 @@ HOST=127.0.0.1
 PORT=4188
 DATABASE=rival.sqlite
 COOKIE_SECURE=0
+
+# local = private PC preview. off = initials only. Use licensed only with public display permission.
+NBA_LOGOS=local

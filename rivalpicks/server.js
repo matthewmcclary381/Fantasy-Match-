@@ -1,3 +1,4 @@
+import {teams,logoCache,canDisplay} from './nba-teams.js'
 import {nbaToday,nbaRoutes} from './nba.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
@@ -54,7 +55,7 @@ export function app(s,feed,clock=Date.now){
   const attempts=new Map()
   const files={'/':'index.html','/style.css':'style.css','/app.js':'app.js','/hero.webp':'hero.webp','/logo.svg':'logo.svg'}
   const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript; charset=utf-8',webp:'image/webp',svg:'image/svg+xml'}
-  const nba=nbaRoutes(s,clock)
+  const nba=nbaRoutes(s,clock),serveLogo=logoCache()
   const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
@@ -62,6 +63,7 @@ export function app(s,feed,clock=Date.now){
     res.setHeader('Cache-Control','no-store')
     try{
       const url=new URL(req.url,'http://localhost')
+      if(req.method==='GET'&&url.pathname.startsWith('/nba-logos/'))return await serveLogo(req,res,url.pathname)
       if(Object.hasOwn(files,url.pathname)){
         const name=files[url.pathname]
         res.setHeader('Content-Type',types[name.split('.')[1]])
@@ -76,7 +78,7 @@ export function app(s,feed,clock=Date.now){
         check(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&Math.abs(Date.parse(date)-t)<370*86400000,'Select a date within one year')
         feed.requestDate(date)
         tx(()=>s.advance(t))
-        return send(view(s,feed,user?.id||'',date,url.searchParams.get('game'),t))
+        return send({...view(s,feed,user?.id||'',date,url.searchParams.get('game'),t),nbaTeams:teams,showLogos:canDisplay(req)})
       }
       check(url.pathname==='/api'&&req.method==='POST'&&req.headers['content-type']==='application/json'&&(!req.headers.origin||new URL(req.headers.origin).host===req.headers.host))
       let buf=''

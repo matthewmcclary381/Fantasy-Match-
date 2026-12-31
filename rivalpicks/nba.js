@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {day, check} from './rules.js'
 
-const columns = `game_id,game_date_ct,tipoff_utc,tipoff_ct,home_team,away_team,home_tricode,
+const columns = `game_id,home_id,away_id,game_date_ct,tipoff_utc,tipoff_ct,home_team,away_team,home_tricode,
   away_tricode,home_score,away_score,home_wins,home_losses,away_wins,away_losses,period,
   game_clock,status,season_type,arena,detail,hold,last_synced_at,box_synced_at`
 const migrations=['001_nba.sql','002_sqlite.sql'].map(name=>
@@ -60,7 +60,7 @@ export function consumeNBA({one,all,run,put,event}){
       name:p.name||[p.firstName,p.familyName].join(' '),played:[true,1,'1'].includes(p.played),
       points:p.statistics?.points
     }))):[]
-    put({id,external:r.game_id,league:'NBA',teams:[r.away_team,r.home_team],codes,start,
+    put({id,external:r.game_id,league:'NBA',teamIds:[r.away_id,r.home_id],teams:[r.away_team,r.home_team],codes,start,
       source:'NBA.com',nba:true,checked:Date.parse(r.last_synced_at),boxFinal:!!r.box_final,players,
       score:r.status==='scheduled'?null:[r.away_score,r.home_score],period:r.period,clock:r.game_clock,
       status:r.hold||(r.status==='scheduled'?'upcoming':r.status),

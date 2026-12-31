@@ -93,7 +93,7 @@ export function open(path='rival.sqlite'){
       const pick=e.markets.find(m=>m.key===l.key)
       check(pick&&pick.price===l.price&&(e.practice||pick.expires>t),'Line changed or expired. Reselect your pick.')
       if(e.league==='NBA')validateNBA(one,e,pick,t)
-      return {...pick,game_id:e.league==='NBA'?e.external:undefined,accepted_at:t,event:e.id,date:g.date,match:e.teams.join(' at '),source:e.source,result:'pending'}
+      return {...pick,teamIds:e.nba?e.teamIds:undefined,game_id:e.league==='NBA'?e.external:undefined,accepted_at:t,event:e.id,date:g.date,match:e.teams.join(' at '),source:e.source,result:'pending'}
     })
     check(Number.isSafeInteger(Math.round(stake*100)*Math.ceil(product(locked))+entry.coins)&&stake*product(locked)<=1e10,'Return too large')
     run('INSERT INTO bets VALUES(?,?,?,?,?,?,?,?)',id,g.id,user.id,Math.round(stake*100),JSON.stringify(locked),'pending',0,t)

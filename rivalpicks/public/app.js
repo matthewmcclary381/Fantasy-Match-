@@ -42,10 +42,63 @@ function gameTime(g){
  const quarter=g.period>4?'OT'+(g.period-4):'Q'+g.period
  return quarter+' '+(clock?Number(clock[1])+':'+clock[2].padStart(2,'0'):g.game_clock||'')
 }
-const teamColor=c=>({BOS:'#00945f',CHI:'#ec3859',LAL:'#ffa627',PHX:'#f48237',DET:'#388aff',NOP:'#c9aa6d',MIL:'#238669',GSW:'#ffca32',HOU:'#f54256',TOR:'#df3254',NYK:'#fa8243',PHI:'#3e95ff',UTA:'#a387ff',WAS:'#ed535a'})[c]||'#829dd2'
+// IDs come from nba_games. Older tickets and pre-migration events retain their original names.
+const failedCrests=new Map()
+document.addEventListener('error',event=>{
+ const image=event.target
+ if(!image.matches?.('.crest img'))return
+ failedCrests.set(image.getAttribute('src'),Date.now()+60000)
+ image.remove()
+},true)
+function club(id,alias){
+ const teams=data.nbaTeams||[]
+ return teams.find(t=>t.id===String(id))||teams.find(t=>t.code===alias||t.name===alias||t.aliases.includes(alias))
+}
+function crest(team,size='sm',fallback=''){
+ const code=team?.code||fallback
+ const initials=code&&!data.showLogos?esc(code):I('ball',15)
+ const show=team&&data.showLogos&&!(failedCrests.get(team.logo)>Date.now())
+ return '<span class="crest '+size+'" aria-hidden="true"><span>'+initials+'</span>'+
+   (show?'<img alt="" width="48" height="48" decoding="async" loading="lazy" src="'+esc(team.logo)+'">':'')+'</span>'
+}
+function eventClub(e,i){
+ return club(e.teamIds?.[i],e.codes?.[i]||e.teams[i])
+}
+function matchup(text,ids){
+ const names=String(text).split(' at ')
+ if(names.length!==2)return esc(text)
+ const pair=names.map((name,i)=>club(ids?.[i],name))
+ if(!pair.some(Boolean))return esc(text)
+ return names.map((name,i)=>crest(pair[i],'xs')+esc(name)).join(' at ')
+}
+function chatText(text){
+ const lower=text.toLowerCase()
+ const mentioned=(data.nbaTeams||[]).map(t=>({t,pos:Math.max(...[t.name,...t.aliases].map(n=>lower.indexOf(n.toLowerCase())))}))
+   .filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos).slice(0,4)
+ return mentioned.map(x=>crest(x.t,'xs')).join('')+esc(text)
+}
+function matchRows(e){
+ return e.teams.map((name,i)=>{
+   const team=e.league==='NBA'?eventClub(e,i):null
+   const badge=e.league==='NBA'?crest(team,'lg',e.codes?.[i]):
+    '<span class="badge t'+((name.charCodeAt(1)||0)%6)+'">'+esc(e.codes?.[i]||name.slice(0,3).toUpperCase())+'</span>'
+   const label=e.league==='NBA'?'<span class="side-name"><small>'+(i?'Home':'Away')+'</small>'+esc(name)+'</span>':esc(name)
+   return '<div class="row">'+badge+label+(e.score?'<strong>'+esc(e.score[i])+'</strong>':'')+'</div>'
+ }).join('<em>at</em>')
+}
+function marketTeam(e,m){
+ if(e.league!=='NBA')return ''
+ const i=m.kind==='team_totals'?m.subject:['h2h','spreads'].includes(m.kind)?m.side:null
+ return i===0||i===1?crest(eventClub(e,i),'xs',e.codes?.[i]):''
+}
+function nbaAccent(e){
+ if(e.league!=='NBA')return ''
+ const a=eventClub(e,0),b=eventClub(e,1)
+ return '--away:'+(a?.primary||'#263140')+';--home:'+(b?.primary||'#263140')
+}
 function scoreTeam(g,k,compact=false){
  const code=g[k+'_tricode']
- return '<span class="score-team"><i style="background:'+teamColor(code)+'"></i><b>'+esc(compact?code:g[k+'_team'])+'</b>'+
+ return '<span class="score-team" title="'+(k==='home'?'Home':'Away')+'">'+crest(club(g[k+'_id'],code),compact?'sm':'md',code)+'<b>'+esc(compact?code:g[k+'_team'])+'</b>'+
   (compact?'':'<small>'+esc(ctRecord(g,k))+'</small>')+'<strong>'+esc(g[k+'_score'])+'</strong></span>'
 }
 function ticker(){
@@ -86,7 +139,7 @@ async function gameBox(id,update=false){
    const rows=roster.filter(p=>['1',1,true].includes(p.played)).map(p=>tr([
      esc(p.name||p.familyName),...['points','reboundsTotal','assists'].map(k=>esc(p.statistics?.[k]??'—'))
    ]))
-   return '<h3>'+esc(box[side].teamName)+'</h3>'+table(['Player','PTS','REB','AST'],rows)
+   return '<h3>'+crest(club(box[side].teamId,box[side].teamTricode||g[side==='awayTeam'?'away_tricode':'home_tricode']),'md')+esc(box[side].teamName)+'</h3>'+table(['Player','PTS','REB','AST'],rows)
  }).join(''):''
  const body='<div class="fixture detail">'+scoreTeam(g,'away')+scoreTeam(g,'home')+'<span class="tip">'+esc(gameTime(g))+'</span></div>'+
  '<p>'+esc(g.arena||'Venue pending')+' · '+dateLabel(g.game_date_ct)+' · '+time(g.tipoff_utc)+' CT</p>'+
@@ -181,7 +234,7 @@ function nav(){
     <div class="actions">${my()?link('wallet',I('wallet')+money(me().balance),'wallet')+btn('notes',I('bell')+(data.notes.some(n=>!n.seen)?'<i></i>':''),'notice')+link('profile',avatar(me()),'user'):btn('login','Log in','bare')+btn('register','Sign up','primary')}</div></div></header>`
 }
 function gameChat(g){
- return g.mine?'<div class="box"><h3>Game chat</h3><div class="chat">'+(data.chat.map(c=>'<p><b class="'+(c.u.startsWith('bot')?'automated':'')+'">'+esc(g.players.find(p=>p.u===c.u)?.name)+'</b> '+esc(c.body)+'</p>').join('')||'<p>Start the conversation.</p>')+'</div><form class="inline" id="chat"><input aria-label="Message" placeholder="Message rivals" maxlength="350" required name="body"><button>Send</button></form></div>':''
+ return g.mine?'<div class="box"><h3>Game chat</h3><div class="chat">'+(data.chat.map(c=>'<p><b class="'+(c.u.startsWith('bot')?'automated':'')+'">'+esc(g.players.find(p=>p.u===c.u)?.name)+'</b> '+chatText(c.body)+'</p>').join('')||'<p>Start the conversation.</p>')+'</div><form class="inline" id="chat"><input aria-label="Message" placeholder="Message rivals" maxlength="350" required name="body"><button>Send</button></form></div>':''
 }
 function exhibitionCard(g){
  const people=g.players.filter(p=>!p.u.startsWith('bot')).length
@@ -257,10 +310,10 @@ function events(short=false){
       const enabled=current()?.mine&&current()?.status==='active'&&current().date===data.date
       const stats=e.players?.filter(p=>p.played).sort((a,b)=>b.points-a.points).map(p=>esc(p.name)+' · '+p.points+' pts').join('<br>')
       const fresh=e.checked&&data.now-e.checked<150000
-      return `<div class="event"><div class="between"><div class="row"><b class="league">${esc(e.league)}</b><span class="status ${e.status==='live'&&fresh?'lime':''}">${esc(e.status==='live'&&!fresh?'Last reported':label)}</span></div><small>${esc(e.source)}${e.checked?' · '+time(e.checked)+' CT':''}</small></div>
-      <div class="match">${e.teams.map((name,i)=>'<div class="row"><span class="badge t'+((name.charCodeAt(1)||0)%6)+'">'+esc(e.codes?.[i]||name.slice(0,3).toUpperCase())+'</span>'+esc(name)+(e.score?'<strong>'+e.score[i]+'</strong>':'')+'</div>').join('<em>at</em>')}${e.nba?btn('box:'+e.external,'Details '+I('chev',15),'bare more'):short?link('sports',I('chev'),'more'):''}</div>
+      return `<div class="event${e.league==='NBA'?' nba-event':''}" style="${nbaAccent(e)}"><div class="between"><div class="row"><b class="league">${esc(e.league)}</b><span class="status ${e.status==='live'&&fresh?'lime':''}">${esc(e.status==='live'&&!fresh?'Last reported':label)}</span></div><small>${esc(e.source)}${e.checked?' · '+time(e.checked)+' CT':''}</small></div>
+      <div class="match">${matchRows(e)}${e.nba?btn('box:'+e.external,'Details '+I('chev',15),'bare more'):short?link('sports',I('chev'),'more'):''}</div>
       ${!short&&stats?'<details><summary>Player stats</summary><p>'+stats+'</p></details>':''}
-      ${short?'':buttons.length?'<div class="prices">'+buttons.map(m=>btn('pick:'+data.slate.indexOf(e)+','+m.index,'<small>'+types[m.kind]+' · '+esc(m.book||'Practice')+'</small>'+esc(m.label)+'<b>'+odds(m.price)+'</b>',slip.some(l=>l.event===e.id&&l.key===m.key)?'chosen':'')).join('')+'</div>'+(!enabled?'<small>Choose an active Game for this date to play.</small>':''):e.status==='upcoming'?'<small>No verified prices available for this market.</small>':''}</div>`
+      ${short?'':buttons.length?'<div class="prices">'+buttons.map(m=>btn('pick:'+data.slate.indexOf(e)+','+m.index,'<small>'+types[m.kind]+' · '+esc(m.book||'Practice')+'</small><span class="market-name">'+marketTeam(e,m)+esc(m.label)+'</span><b>'+odds(m.price)+'</b>',slip.some(l=>l.event===e.id&&l.key===m.key)?'chosen':'')).join('')+'</div>'+(!enabled?'<small>Choose an active Game for this date to play.</small>':''):e.status==='upcoming'?'<small>No verified prices available for this market.</small>':''}</div>`
     }).join(''):empty('No verified events loaded for this selection.'))+'</div>'
 }
 function ticket(){
@@ -269,7 +322,7 @@ function ticket(){
   return `<aside class="box slip"><h3>${I('ticket',21)} Bet slip <em>${slip.length}</em></h3>
     <select aria-label="Select active Game" id="game"><option value="">Select active Game</option>${active().map(r=>'<option value="'+r.id+'" '+(g?.id===r.id?'selected':'')+'>'+esc(r.name)+' · '+coin(r.mine.coins)+' coins</option>').join('')}</select>
     ${choices(['Straight','Parlay'],mode,'mode')}
-    ${slip.map((l,i)=>'<div class="leg"><div class="between"><b>'+esc(l.label)+'</b>'+btn('remove:'+i,I('close'),'bare')+'</div><small>'+esc(l.match)+'</small><small>'+types[l.kind]+' · '+odds(l.price)+'</small></div>').join('')||empty('Select odds to add a pick.')}
+    ${slip.map((l,i)=>'<div class="leg"><div class="between"><b>'+esc(l.label)+'</b>'+btn('remove:'+i,I('close'),'bare')+'</div><small>'+matchup(l.match,l.teamIds)+'</small><small>'+types[l.kind]+' · '+odds(l.price)+'</small></div>').join('')||empty('Select odds to add a pick.')}
     <form id="bet"><label>Coins to risk<input type="number" step="0.01" min="0.01" max="${g?.mine?coin(g.mine.coins):0}" name="stake" value="${esc(amount)}" required></label>
     <div class="between">Odds <b>${slip.length?odds(price):'—'}</b></div>
     <div class="between">Profit <b id="profit">${(risk*(price-1)).toFixed(2)}</b></div>
@@ -291,7 +344,7 @@ function bets(){
  const list=data.bets.filter(b=>historyFilter==='All'||(historyFilter==='Parlays'?b.legs.length>1:historyFilter==='Straight'?b.legs.length===1:historyFilter==='Completed'?b.status!=='pending':b.status===historyFilter.toLowerCase()))
  return heading('My Bets')+choices(['All','Pending','Completed','Straight','Parlays','Won','Lost','Pushed','Voided'],historyFilter,'historyFilter')+(list.map(b=>{
    const price=b.legs.reduce((s,l)=>s*l.price,1)
-   return '<div class="box">'+heading((b.legs.length>1?b.legs.length+'-leg parlay':'Straight')+' · '+esc(b.status),link('room/'+b.g,esc(getRoom(b.g)?.name),'more'))+'<small>'+time(b.at,{dateStyle:'medium',timeStyle:'short'})+' CT</small>'+b.legs.map(l=>'<p>'+esc(l.match)+' · '+types[l.kind]+' · '+esc(l.label)+' · '+odds(l.price)+' · '+esc(l.result)+'</p>').join('')+'<b>'+coin(b.stake)+' coins at '+odds(price)+' · Potential '+(b.stake*price/100).toFixed(2)+(b.status!=='pending'?' · Returned '+coin(b.paid):'')+'</b></div>'
+   return '<div class="box">'+heading((b.legs.length>1?b.legs.length+'-leg parlay':'Straight')+' · '+esc(b.status),link('room/'+b.g,esc(getRoom(b.g)?.name),'more'))+'<small>'+time(b.at,{dateStyle:'medium',timeStyle:'short'})+' CT</small>'+b.legs.map(l=>'<p>'+matchup(l.match,l.teamIds)+' · '+types[l.kind]+' · '+esc(l.label)+' · '+odds(l.price)+' · '+esc(l.result)+'</p>').join('')+'<b>'+coin(b.stake)+' coins at '+odds(price)+' · Potential '+(b.stake*price/100).toFixed(2)+(b.status!=='pending'?' · Returned '+coin(b.paid):'')+'</b></div>'
  }).join('')||empty('No tickets here yet. '+link('sports','See sports','more')))
 }
 const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
@@ -448,7 +501,7 @@ async function handle(raw){
    if(!exists){
      if(mode==='Straight')slip=[]
      if(slip.length>=8)return show('Eight picks maximum.')
-     slip.push({...m,event:e.id,match:e.teams.join(' at ')})
+     slip.push({...m,event:e.id,teamIds:e.teamIds,match:e.teams.join(' at ')})
    }
  }
  if(action==='remove')slip.splice(+v,1)
